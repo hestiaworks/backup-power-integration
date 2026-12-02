@@ -212,7 +212,7 @@
       today: windowsToday, tomorrow: windowsTomorrow }),
     "backup_power/check_schedule": () => ({ ok: true, error: null, rows_found: 66 }),
     "backup_power/answer": () => ({ ok: true }),
-    "backup_power/links": () => ({ self: "backup_power", version: "0.1.1", modules: [{ domain: "nspanel_companion", state: "none", version: "0.81.2", needs: null, newer: null, facts: { at: null }, panels: 3 }] }),
+    "backup_power/links": () => ({ self: "backup_power", version: "0.1.2", modules: [{ domain: "nspanel_companion", state: "none", version: "0.81.2", needs: null, newer: null, facts: { at: null }, panels: 3 }] }),
     "backup_power/link": (m) => { linked.add(m.domain); return { linked: m.domain }; },
     "backup_power/unlink": (m) => { linked.delete(m.domain); return { unlinked: m.domain }; },
   };
