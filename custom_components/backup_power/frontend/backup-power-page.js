@@ -464,9 +464,9 @@ const PAGE_STYLES = `
 .field .dd-btn{width:100%;max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .dd-menu{max-height:280px;overflow:auto}
 @container page (max-width:760px){
- /* The grid pill is on the Now tab; the phone's header keeps the title and the queue. */
- .appbar .bar-grid{display:none}
- .appbar .id{flex:1 1 0;min-width:0;text-align:right}
+ /* The phone's header keeps the title and the grid pill; the queue is on the Now tab. */
+ .appbar .id{display:none}
+ .appbar .bar-grid{flex:none;white-space:nowrap}
  .dd-opt{white-space:normal;height:auto;min-height:36px;padding-top:9px;padding-bottom:9px;line-height:1.3}
  .chart{padding:14px 12px 10px}
  .ck.lim{--pr:62px}
