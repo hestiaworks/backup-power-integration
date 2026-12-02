@@ -46,7 +46,7 @@ CANDIDATES: dict[str, tuple[tuple[str, ...], tuple[str, ...] | None]] = {
     "time_left_entity": (("sensor",), ("duration",)),
     "max_charge_entity": (("number", "sensor"), None),
     "min_discharge_entity": (("number", "sensor"), None),
-    "ac_timeout_entity": (("number", "sensor"), None),
+    "ac_timeout_entity": (("select", "number", "sensor"), None),
     "connection_entity": (("binary_sensor", "sensor"), None),
 }
 
