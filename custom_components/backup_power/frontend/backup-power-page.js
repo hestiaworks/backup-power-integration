@@ -459,7 +459,15 @@ const PAGE_STYLES = `
 .found.notfound{background:var(--wash)}
 .devw .ferr{margin-top:2px}
 .toolbar .pk-bar{min-width:0}
+.dd.open .dd-btn{outline:2px solid var(--accent);outline-offset:1px}
+.field .dd{display:block}
+.field .dd-btn{width:100%;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.dd-menu{max-height:280px;overflow:auto}
 @container page (max-width:760px){
+ /* The grid pill is on the Now tab; the phone's header keeps the title and the queue. */
+ .appbar .bar-grid{display:none}
+ .appbar .id{flex:1 1 0;min-width:0;text-align:right}
+ .dd-opt{white-space:normal;height:auto;min-height:36px;padding-top:9px;padding-bottom:9px;line-height:1.3}
  .chart{padding:14px 12px 10px}
  .ck.lim{--pr:62px}
  .ck.lim .ck-rl{font-size:10px}
@@ -1759,7 +1767,7 @@ class BackupPowerPage extends HTMLElement {
   constructor() {
     super();
     this._root = this.attachShadow({ mode: "open" });
-    this._s = { tab: tabFromHash() || "Now", openInfo: null, pk: null, pkq: "", group: "day", addPhone: false, busy: null };
+    this._s = { tab: tabFromHash() || "Now", openInfo: null, openDd: null, pk: null, pkq: "", group: "day", addPhone: false, busy: null };
     this._data = null;
     this._settings = null;
     this._cands = {};
@@ -1782,6 +1790,13 @@ class BackupPowerPage extends HTMLElement {
       const sb = e.target.closest(".sb");
       if (sb) { if (e.detail === 0) this._stepBy(sb, Number(sb.dataset.sb)); return; }
       this._click(e);
+    });
+    this._root.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape" || !this._s.openDd) return;
+      e.preventDefault();
+      const key = this._s.openDd;
+      this._set({ openDd: null });
+      this._root.querySelector(`.dd-btn[data-v="${key}"]`)?.focus();
     });
     this._root.addEventListener("pointerdown", (e) => { if (e.target.closest(".sb")) this._holdStart(e); else this._ck.down(e); });
     for (const ev of ["pointerup", "pointercancel", "pointerleave"]) this._root.addEventListener(ev, () => this._holdStop());
@@ -1991,7 +2006,12 @@ class BackupPowerPage extends HTMLElement {
     if (act.startsWith("pp-")) { this._pk.click(act, v); return; }
     if (act.startsWith("lk-")) { this._lk.click(act, v); return; }
     const d = this._draft;
-    if (act === "tab") this._set({ tab: v, openInfo: null, pk: null });
+    if (act === "noop") return;
+    if (act === "dd") this._set({ openDd: this._s.openDd === v ? null : v, openInfo: null });
+    else if (act === "dd-close") this._set({ openDd: null });
+    else if (act === "dd-pick") { this._set({ openDd: null }); this._root.querySelector(".dd-btn")?.focus(); }
+    else if (act === "dd-focus") { e.preventDefault(); this._root.getElementById(v || "bp-src")?.focus(); }
+    else if (act === "tab") this._set({ tab: v, openInfo: null, pk: null });
     else if (act === "devices") { this._set({ tab: "Settings", pk: null }); requestAnimationFrame(() => this._root.getElementById("devices")?.scrollIntoView({ block: "start", behavior: "smooth" })); }
     else if (act === "answer") this._answer(v);
     else if (act === "check") this._check();
@@ -2246,6 +2266,15 @@ class BackupPowerPage extends HTMLElement {
     this._placePopovers();
   }
 
+  /** A custom dropdown, as Room Thermostat's and Underfloor heating's. Options are [value, label]. */
+  _dd(key, opts, value, { aria = "", id = "" } = {}) {
+    const open = this._s.openDd === key;
+    const cur = opts.find(([v]) => v === value);
+    return `<div class="dd${open ? " open" : ""}" data-act="noop"><button type="button" class="dd-btn"${id ? ` id="${id}"` : ""} data-act="dd" data-v="${esc(key)}" aria-haspopup="listbox" aria-expanded="${open}" aria-label="${esc(aria)}">${esc(cur ? cur[1] : "—")}</button>${
+      open ? `<div class="dd-scrim" data-act="dd-close"></div><div class="dd-menu" role="listbox" aria-label="${esc(aria)}" data-act="noop">${opts.map(([v, label]) =>
+        `<button type="button" class="dd-opt${v === value ? " on" : ""}" role="option" aria-selected="${v === value}" data-act="dd-pick" data-v="${esc(key)}|${esc(v)}">${esc(label)}</button>`).join("")}</div>` : ""}</div>`;
+  }
+
   _placePopovers() {
     // A bubble is nudged sideways until it sits wholly on the screen, 8 px from either edge.
     const vw = window.innerWidth || document.documentElement.clientWidth;
@@ -2256,6 +2285,14 @@ class BackupPowerPage extends HTMLElement {
       const left = box.left + shift;
       const fix = left < 8 ? shift + (8 - left) : shift;
       if (fix) pop.style.transform = `translateX(${Math.round(fix)}px)`;
+    }
+    // A dropdown menu, too, is nudged until it sits wholly on the screen, 8 px from either edge.
+    for (const menu of this._root.querySelectorAll(".dd-menu")) {
+      menu.style.maxWidth = `${vw - 16}px`;
+      menu.style.transform = "";
+      const box = menu.getBoundingClientRect();
+      const shift = box.right > vw - 8 ? vw - 8 - box.right : box.left < 8 ? 8 - box.left : 0;
+      if (shift) menu.style.transform = `translateX(${Math.round(shift)}px)`;
     }
     this._pk.place(this._root);
   }
@@ -2268,7 +2305,7 @@ class BackupPowerPage extends HTMLElement {
       ? this._saveBar()
       : `<span class="small hide-sm">${esc(this._batteryName())}</span>${this._queueText() ? `<span class="id" title="${esc(`Volynoblenergo · ${this._address()}`)}">${esc(this._queueText())}</span>` : s.use_schedule === false ? `<span class="id">schedule off</span>` : ""}`;
     // ☰ shows only on a phone, where Home Assistant hides its own header and this is the way to its menu.
-    return `<div class="appbar"><button type="button" class="bar-icon" data-act="ha-menu" aria-label="Open Home Assistant menu">${BAR_ICONS.menu}</button><span class="mark"></span><div class="appname">Backup power</div>${pill ? `<span class="${cls}">${pill}</span>` : ""}<span class="spacer"></span>${right}</div>`;
+    return `<div class="appbar"><button type="button" class="bar-icon" data-act="ha-menu" aria-label="Open Home Assistant menu">${BAR_ICONS.menu}</button><span class="mark"></span><div class="appname">Backup power</div>${pill ? `<span class="${cls} bar-grid">${pill}</span>` : ""}<span class="spacer"></span>${right}</div>`;
   }
 
   _tabs() {
@@ -2892,7 +2929,7 @@ class BackupPowerPage extends HTMLElement {
     sec.push(`<section><div class="sl">Outage schedule</div><div class="band">
       <div class="row tall"><div class="grow"><div>Use the outage schedule</div><div class="sub">Reads the planned outages for your address, turns the battery’s AC on before each one, and shows them on this page and on the panels. Off: only real outages are handled.</div></div>${this._tog("use_schedule", d.use_schedule, "Use the outage schedule")}</div>
       <div class="form${d.use_schedule ? "" : " dim"}">
-        <div class="field"><label class="fl" for="bp-src">Power company</label><select id="bp-src" class="inp"><option>Volynoblenergo · energy.volyn.ua</option></select><span class="hint">The only one for now. It publishes today and tomorrow and updates every hour.</span></div>
+        <div class="field"><label class="fl" for="bp-src" data-act="dd-focus">Power company</label>${this._dd("src", [["volynoblenergo", "Volynoblenergo · energy.volyn.ua"]], "volynoblenergo", { aria: "Power company", id: "bp-src" })}<span class="hint">The only one for now. It publishes today and tomorrow and updates every hour.</span></div>
         <div class="field"><label class="fl" for="bp-city">Town or village</label><input id="bp-city" class="inp" data-field="city" value="${esc(d.city)}"><span class="hint">Without “city” or “village”, as the company writes it.</span>${ferrHtml(this._fieldErrFor("city"))}</div>
         <div class="field"><label class="fl" for="bp-street">Street</label><input id="bp-street" class="inp" data-field="street" value="${esc(d.street)}"><span class="hint">Without “street” or “avenue”.</span>${ferrHtml(this._fieldErrFor("street"))}</div>
         <div class="field"><label class="fl" for="bp-house">House</label><input id="bp-house" class="inp" data-field="house" value="${esc(d.house)}">${ferrHtml(this._fieldErrFor("house"))}</div></div>
