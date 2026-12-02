@@ -486,11 +486,12 @@ const PAGE_STYLES = `
 .drow{position:relative;display:grid;grid-template-columns:150px minmax(0,1fr) auto auto 28px auto;align-items:center;column-gap:12px;min-height:48px;padding:6px 20px}
 .drow .dn{font:500 14px/1.3 Barlow,sans-serif;color:var(--ink)}
 .drow .did{min-width:0;font:400 12px/1.3 'Roboto Mono',monospace;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.drow .dv{min-width:56px;text-align:right;font:700 15px/1.2 Barlow,sans-serif;white-space:nowrap}
+.drow .dv{min-width:72px;text-align:right;font:700 15px/1.2 Barlow,sans-serif;white-space:nowrap}
 .drow .dv.np{font:400 13px/1.2 Barlow,sans-serif;color:var(--muted)}
 .drow .info-wrap{margin-left:0}
 .drow .xb{width:28px;padding:0;justify-content:center}
 .drow .slot{width:28px}
+.drow .pkb{min-width:72px;justify-content:center}
 .dpop{top:calc(100% - 4px);left:20px;right:20px;width:auto;max-width:none;display:flex;flex-direction:column;gap:4px}
 .dpop .pl{color:var(--muted);margin-right:4px}
 .dg-tog{width:100%;display:flex;align-items:center;gap:10px;min-height:48px;padding:6px 20px;background:transparent;border:0;color:var(--ink);font:400 14px/1.35 Barlow,sans-serif;text-align:left;cursor:pointer}
@@ -3019,7 +3020,7 @@ class BackupPowerPage extends HTMLElement {
         + `<span class="dv${cur ? "" : " np"}">${esc(cur ? reading(this._state(cur)) : "Not picked")}</span>`
         + `<span class="info-wrap"><button type="button" class="info" aria-label="About ${esc(name)}" aria-expanded="${info}" data-act="dev-info" data-v="${key}">i</button></span>`
         + (opt && cur ? `<button type="button" class="btn sm quiet xb" aria-label="Clear ${esc(name)}" data-act="pk-clear" data-v="${key}">✕</button>` : `<span class="slot"></span>`)
-        + `<button type="button" class="btn sm quiet" aria-expanded="${open}" data-act="pk-open" data-v="${key}">${cur ? "Change" : "Pick"}</button>`
+        + `<button type="button" class="btn sm quiet pkb" aria-expanded="${open}" data-act="pk-open" data-v="${key}">${cur ? "Change" : "Pick"}</button>`
         + (info ? `<div class="info-pop dpop" role="note"><b>${esc(name)}</b><div><span class="pl">Pick:</span>${esc(devText(key, pick))}</div><div><span class="pl">Why:</span>${esc(devText(key, why))}</div></div>` : "")
         + `</div>${ferrHtml(this._fieldErrFor(key))}${panel}</div>`;
     };
