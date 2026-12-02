@@ -68,31 +68,37 @@ automation:
 
 ## Choosing the devices
 
-Open *Backup power* in the sidebar, Settings, Devices.
+Open *Backup power* in the sidebar, Settings, Devices. The devices are grouped
+as Power line, Battery and Battery details (folded until you open it); the ⓘ
+beside each one says what to pick and why.
 
-- **Grid device.** A device that is powered only from the grid: something on a
+- **Grid plug.** A device that is powered only from the grid: something on a
   circuit that goes dead when the grid goes (a Zigbee plug or a socket with
   voltage reporting works well). When it stops answering, that is the first sign
   of an outage. Do not pick anything on the battery's reserve line.
-- **Reference device on the reserve line** (optional). A device that stays on
+- **Reference** (optional). A device that stays on
   the battery during an outage, and is on the **same Zigbee network** as the grid
-  device. If the grid device stops answering but this one still does, the power
+  plug. If the grid plug stops answering but this one still does, the power
   is really out. If neither answers, the Zigbee network itself is down and the
   integration assumes nothing. Without a reference device it cannot tell these
   two cases apart, so it is worth adding.
 - **Grid voltage** (optional). A voltage sensor on the same circuit. Below 100 V
   the grid counts as gone.
-- **AC output switch.** The switch that turns the battery's AC output on and off.
-- **Battery level.** The battery's charge in percent.
-- **Charger outlet.** The switch that feeds the charger. It may be the same
-  device as the grid device.
+- **AC output.** The switch that turns the battery's AC output on and off.
+- **Level.** The battery's charge in percent.
+- **Charger plug.** The switch that feeds the charger. It may be the same
+  device as the grid plug.
 - **Battery details** (optional). Temperatures, health, cycles, power in and
   out, time to full and time left, and so on. They enable the battery warnings
   (too hot, too cold, health below 80 %) and the "battery used" figure in the
   history.
 
 Also fill in your city, street and house in Settings, and pick the phones that
-should be asked.
+should be asked. *Send a test question* under Who is asked sends the saved
+phones, Home Assistant and panels a Keep on / Turn off question that switches
+nothing: the first answer clears the other copies and shows on the page, and a
+test nobody answers is cleared after 10 minutes. It can't be sent while a real
+question is open.
 
 ### How quickly an outage is noticed
 

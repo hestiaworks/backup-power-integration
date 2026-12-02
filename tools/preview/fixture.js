@@ -7,10 +7,12 @@
 //   nothing      nothing planned today or tomorrow                stale     the schedule site doesn't answer
 //   unconfigured the devices are not picked yet
 // window.PREVIEW_PROBLEMS = "all" shows every problem in the catalogue; window.PREVIEW_RETRY picks
-// the reason of the retried turn-off (outage, no_cut, after_restore).
+// the reason of the retried turn-off (outage, no_cut, after_restore). window.PREVIEW_TEST is the
+// test question under Settings › Who is asked: idle, waiting, answered or expired.
 (() => {
   const STATE = window.PREVIEW_STATE || "later";
   const RETRY = window.PREVIEW_RETRY || "outage";  // why the failing off was decided: outage, no_cut, after_restore
+  const TEST = window.PREVIEW_TEST || "idle";  // the test question: idle, waiting, answered, expired
   const now = Math.floor(Date.now() / 1000);
   const iso = (t) => (t == null ? null : new Date(t * 1000).toISOString());
   const min = 60, hour = 3600, day = 86400;
@@ -93,6 +95,11 @@
     schedule: { use: true, ok: STATE !== "stale", fetched_at: iso(now - 15 * min), updated_at: iso(at(today, 14)), error: STATE === "stale" ? "energy.volyn.ua didn’t answer in 30 s" : null,
       stale: STATE === "stale", stale_since: STATE === "stale" ? iso(now - 195 * min) : null, last_good_at: iso(STATE === "stale" ? now - 225 * min : now - 15 * min), rows_found: 66, queues: ["2.1"] },
     problems, counts: { outages_today: out ? 2 : 1, outages_this_month: 6, hours_off_this_month: 14.5 }, log: L,
+    test: {
+      status: TEST, sent_at: TEST === "idle" ? null : iso(now - (TEST === "expired" ? 14 : 2) * min),
+      answered_by: TEST === "answered" ? "Alex’s iPhone" : null, answer: TEST === "answered" ? "keep" : null,
+      answered_at: TEST === "answered" ? iso(now - min) : null,
+    },
     diagnostics: { ha_off_gap_min: 147, lines: ["Home Assistant was off 147 min"], started_at: iso(at(today, 11, 34)), booted: true, clean_stop: false, last_seen: iso(at(today, 9, 12)) },
   };
 
@@ -212,7 +219,13 @@
       today: windowsToday, tomorrow: windowsTomorrow }),
     "backup_power/check_schedule": () => ({ ok: true, error: null, rows_found: 66 }),
     "backup_power/answer": () => ({ ok: true }),
-    "backup_power/links": () => ({ self: "backup_power", version: "0.1.2", modules: [{ domain: "nspanel_companion", state: "none", version: "0.81.2", needs: null, newer: null, facts: { at: null }, panels: 3 }] }),
+    "backup_power/test_question": () => {
+      if (data.question) throw { code: "question_open", message: "A real question is open — answer that first." };
+      data.test = { status: "waiting", sent_at: iso(Math.floor(Date.now() / 1000)), answered_by: null, answer: null, answered_at: null };
+      return { ok: true, test: data.test };
+    },
+    "backup_power/test_question/cancel": () => { data.test = { status: "idle", sent_at: null, answered_by: null, answer: null, answered_at: null }; return { ok: true }; },
+    "backup_power/links": () => ({ self: "backup_power", version: "0.1.3", modules: [{ domain: "nspanel_companion", state: "none", version: "0.81.2", needs: null, newer: null, facts: { at: null }, panels: 3 }] }),
     "backup_power/link": (m) => { linked.add(m.domain); return { linked: m.domain }; },
     "backup_power/unlink": (m) => { linked.delete(m.domain); return { unlinked: m.domain }; },
   };

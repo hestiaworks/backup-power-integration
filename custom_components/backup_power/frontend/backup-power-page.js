@@ -474,6 +474,43 @@ const PAGE_STYLES = `
  .obp .ob-val{font-size:10px}
  .devw .row.tall{flex-wrap:wrap}
 }
+/* Settings › Devices in groups, and Who is asked › Send a test question (canvas v73) */
+.tq{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:12px 20px;border-top:1px solid var(--line)}
+.tq .hint{flex:1 1 220px;font:400 13px/1.4 Barlow,sans-serif;color:var(--muted)}
+.tq-st{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:10px 20px;border-top:1px solid var(--line);font:400 13px/1.45 Barlow,sans-serif;color:var(--muted)}
+.tq-st.ok{background:var(--ok-wash);color:var(--ok)}
+.tq-st .lnk{padding:0;border:0;background:none;color:var(--accent-ink);font:600 13px/1.4 Barlow,sans-serif;text-decoration:underline;cursor:pointer}
+.tq-st .lnk:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.dg-h{padding:16px 0 8px;font:600 11px/1 Barlow,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.devw + .devw{border-top:1px solid var(--line)}
+.drow{position:relative;display:grid;grid-template-columns:150px minmax(0,1fr) auto auto 28px auto;align-items:center;column-gap:12px;min-height:48px;padding:6px 20px}
+.drow .dn{font:500 14px/1.3 Barlow,sans-serif;color:var(--ink)}
+.drow .did{min-width:0;font:400 12px/1.3 'Roboto Mono',monospace;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.drow .dv{min-width:56px;text-align:right;font:700 15px/1.2 Barlow,sans-serif;white-space:nowrap}
+.drow .dv.np{font:400 13px/1.2 Barlow,sans-serif;color:var(--muted)}
+.drow .info-wrap{margin-left:0}
+.drow .xb{width:28px;padding:0;justify-content:center}
+.drow .slot{width:28px}
+.dpop{top:calc(100% - 4px);left:20px;right:20px;width:auto;max-width:none;display:flex;flex-direction:column;gap:4px}
+.dpop .pl{color:var(--muted);margin-right:4px}
+.dg-tog{width:100%;display:flex;align-items:center;gap:10px;min-height:48px;padding:6px 20px;background:transparent;border:0;color:var(--ink);font:400 14px/1.35 Barlow,sans-serif;text-align:left;cursor:pointer}
+.dg-tog:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.dg-tog .chev{flex:none;width:14px;color:var(--muted);transition:transform .15s}
+.dg-tog[aria-expanded="true"] .chev{transform:rotate(90deg)}
+.dg-tog b{font-weight:600}
+.dg-tog .est{color:var(--muted)}
+.dd-band .devw{border-top:1px solid var(--line)}
+.devw > .ferr{display:block;padding:0 20px 10px}
+@container page (max-width:760px){
+ .drow{grid-template-columns:minmax(0,1fr) auto auto 28px auto;row-gap:2px;padding:8px 16px}
+ .drow .dn{grid-column:1;grid-row:1}
+ .drow .did{grid-column:1;grid-row:2}
+ .drow > :not(.dn):not(.did):not(.dpop){grid-row:1 / span 2}
+ .dpop{left:16px;right:16px}
+ .dg-tog{padding:8px 16px}
+ .tq,.tq-st{padding-left:16px;padding-right:16px}
+ .devw > .ferr{padding:0 16px 10px}
+}
 `;
 
 /** The phone header's icons: stroke glyphs that take the text colour (the same as NSPanel Companion's). */
@@ -650,27 +687,39 @@ const slug = (s) => String(s || "").toLowerCase().normalize("NFKD").replace(/[^a
 // Problems: Critical, then Warning, then Info.
 const SEVR = { critical: 0, warning: 1, info: 2 };
 const KIND_PILL = { planned: ["Planned", "status waiting"], unplanned: ["Unplanned", "status critical"], no_cut: ["Didn’t come", "status offline"] };
-// Settings › Devices, in the canvas's order, with Grid device, Grid voltage and the reference device in place of
-// the canvas's "Grid sensor" (the module reads the grid from up to three devices).
-// [setting, name, what it is for, optional]
-const DEVICES = [
-  ["grid_entity", "Grid device", "On while the grid is there. Pick something on the grid-only line, so it goes off in an outage.", false],
-  ["grid_voltage_entity", "Grid voltage", "A voltage reading from the grid-only line. Below the threshold it counts as no grid, even while the grid device still answers.", true],
-  ["reference_entity", "Reference device on the reserve line", "A device on the battery’s line. When the grid device stops answering but this one still answers, the power is out; when neither answers, the radio network is down and nothing is assumed.", true],
-  ["ac_entity", "Battery AC output", "The switch that turns the battery’s AC sockets on and off. The reserve line runs from these.", false],
-  ["level_entity", "Battery level", "Used for charging and for how long the battery lasts.", false],
-  ["charger_entity", "Charger outlet", "The smart outlet on the grid-only line that feeds the battery. Set its power-on behaviour to off, so it doesn’t start charging by itself after an outage.", false],
-  ["power_out_entity", "Battery output power", "Shows what the house draws from the battery and how long it will last.", true],
-  ["power_in_entity", "Battery input power", "Shows charging power and counts the energy charged.", true],
-  ["battery_temp_entity", "Battery temperature", "Warns when the battery is too hot, or too cold to charge.", true],
-  ["inverter_temp_entity", "Inverter temperature", "Shown on Now while the battery runs the house.", true],
-  ["health_entity", "Battery health", "Warns below 80 %. Runtimes allow for it.", true],
-  ["cycles_entity", "Charge cycles", "Shown with battery health.", true],
-  ["max_charge_entity", "Battery’s charge limit", "Read only. Charging here stops at the lower of this and Stop charging at.", true],
-  ["min_discharge_entity", "Battery’s discharge limit", "Read only. Time left counts down to this level.", true],
-  ["ac_timeout_entity", "Battery’s AC timeout", "Read only. Anything but Never is a problem: the battery could turn AC off by itself during an outage.", true],
-  ["connection_entity", "Battery connection", "Warns when the battery stops reporting, since its AC can’t be switched then.", true],
+// Settings › Devices as canvas v73 groups them: Power line, Battery, and Battery details (folded).
+// [setting, name, Pick:, Why:, optional]. Pick and Why are the canvas's ⓘ texts; the numbers in them
+// that are settings (100 V, 80 %, 0 °C) are read from the settings when shown.
+const DEVICE_GROUPS = [
+  ["Power line", [
+    ["grid_entity", "Grid plug", "A plug on the grid-only line, not powered by the battery.", "When it stops answering, the power is out.", false],
+    ["grid_voltage_entity", "Grid voltage", "That plug’s voltage reading.", "Under 100 V counts as no power, even if the plug still answers.", true],
+    ["reference_entity", "Reference", "Any Zigbee device powered by the battery.", "Grid plug gone but this one answers: a power cut. Both gone: Zigbee is down, not the power.", true],
+  ]],
+  ["Battery", [
+    ["ac_entity", "AC output", "The switch for the battery’s AC sockets.", "Everything on the reserve line runs from them.", false],
+    ["level_entity", "Level", "Battery charge in %.", "Decides when to charge and how long the battery lasts.", false],
+    ["charger_entity", "Charger plug", "The plug that charges the battery from the grid. It can be the same plug as Grid plug.", "Set its power-on behaviour to Off, so it doesn’t start charging by itself when the power comes back.", false],
+  ]],
 ];
+const DEVICE_DETAILS = [
+  ["ac_timeout_entity", "AC timeout", "The battery’s own “AC timeout” setting.", "The battery switches AC off by itself after this long with little load. Anything but Never can cut the house off in the middle of an outage, so the page warns about it. Change it in the battery’s app — this page only reads it.", true],
+  ["connection_entity", "Connection", "The battery’s online / status sensor.", "Tells whether Home Assistant can reach the battery. If it can’t, AC can’t be switched, so the page warns — urgently during an outage.", true],
+  ["battery_temp_entity", "Battery temperature", "The battery pack’s temperature.", "Warns when it’s too hot, or too cold to charge (below 0 °C).", true],
+  ["inverter_temp_entity", "Inverter temperature", "The temperature of the battery’s AC inverter.", "Shown on Now while the battery runs the house.", true],
+  ["health_entity", "Health", "The battery’s state of health in %.", "Warns below 80 %. Time left allows for it.", true],
+  ["cycles_entity", "Charge cycles", "The battery’s cycle counter.", "Shown next to health.", true],
+  ["power_out_entity", "Output power", "What the battery gives out, in watts.", "What the house draws from the battery. Used for “time left”.", true],
+  ["power_in_entity", "Input power", "What the battery takes in, in watts.", "Charging power. Used to count the energy charged and to spot a charger that’s on but not charging.", true],
+  ["time_to_full_entity", "Time to full", "The battery’s own estimate of time to full.", "Shown while charging.", true],
+  ["time_left_entity", "Time left", "The battery’s own estimate of time left.", "Used for “time left” and the “won’t last the outage” warning. Without it the page works it out from level and output power.", true],
+  ["max_charge_entity", "Max charge level", "The battery’s own charge limit setting.", "Charging stops at the lower of this and Stop charging at. This page only reads it.", true],
+  ["min_discharge_entity", "Min discharge level", "The battery’s own discharge limit setting.", "Time left counts down to this level. This page only reads it.", true],
+];
+const DEVICES = [...DEVICE_GROUPS.flatMap(([, rows]) => rows), ...DEVICE_DETAILS];
+const DETAIL_KEYS = new Set(DEVICE_DETAILS.map(([key]) => key));
+const DET_KEY = "backup_power.devices.details";  // the viewer's open / folded Battery details
+const TQ_ANSWER = { keep: "Keep on", off: "Turn off" };
 // Each setting as Settings names it, for "Check <label>" when the module refuses a save.
 const FIELD_LABELS = {
   use_schedule: "Use the outage schedule", city: "Town or village", street: "Street", house: "House", refresh_min: "Check the schedule every",
@@ -1792,6 +1841,12 @@ class BackupPowerPage extends HTMLElement {
       this._click(e);
     });
     this._root.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && this._s.openInfo && !this._s.openDd) {
+        const key = this._s.openInfo;
+        this._set({ openInfo: null });
+        this._root.querySelector(`.info[data-v="${CSS.escape(key)}"]`)?.focus();
+        return;
+      }
       if (e.key !== "Escape" || !this._s.openDd) return;
       e.preventDefault();
       const key = this._s.openDd;
@@ -2035,6 +2090,14 @@ class BackupPowerPage extends HTMLElement {
     else if (act === "pk-open") { this._s.pkq = ""; this._set({ pk: this._s.pk === v ? null : v }); }
     else if (act === "pk-pick" && d) { const i = v.indexOf("|"); d[v.slice(0, i)] = v.slice(i + 1); if (this._fieldErr?.field === v.slice(0, i)) this._fieldErr = null; this._set({ pk: null, pkq: "" }); }
     else if (act === "pk-clear" && d) { d[v] = null; this._set({ pk: null }); }
+    else if (act === "dev-info") this._set({ openInfo: this._s.openInfo === v ? null : v });
+    else if (act === "dev-details") {
+      const det = !this._detailsOpen();
+      try { localStorage.setItem(DET_KEY, det ? "open" : "folded"); } catch (_e) { /* remembered for this visit only */ }
+      this._set({ det, openInfo: DETAIL_KEYS.has(this._s.openInfo) ? null : this._s.openInfo, pk: DETAIL_KEYS.has(this._s.pk) ? null : this._s.pk });
+    }
+    else if (act === "tq-send") this._testCall(`${BP}/test_question`);
+    else if (act === "tq-cancel") this._testCall(`${BP}/test_question/cancel`);
   }
 
   async _answer(v) {
@@ -2936,25 +2999,36 @@ class BackupPowerPage extends HTMLElement {
       <div class="row${d.use_schedule ? "" : " dim"}"><div class="grow small">Finds your queue on the company’s site. Your house can be listed more than once; every queue it is in counts.</div><button class="btn sm" data-act="find"${busy || !d.city || !d.street ? " disabled" : ""}>${busy ? "Looking…" : "Find my queue"}</button></div>
       ${found}
       <div class="form${d.use_schedule ? "" : " dim"}">${this._field("Check the schedule every", this._num("refresh_min", d.refresh_min, { min: 1, max: 240, unit: "min", aria: "Check the schedule every" }), "If the site doesn’t answer, the last schedule read is kept and a warning shows on Now.")}</div></div></section>`);
-    // Devices
-    const rows = DEVICES.map(([key, name, sub, opt]) => {
+    // Devices: compact rows in groups; Battery details folded unless opened (or a field there needs fixing)
+    const devText = (key, text) => key === "grid_voltage_entity" ? text.replace("100 V", `${d.grid_voltage_threshold ?? 100} V`)
+      : key === "health_entity" ? text.replace("80 %", `${d.battery_health_pct ?? 80} %`)
+      : key === "battery_temp_entity" ? text.replace("0 °C", `${d.battery_cold_c ?? 0} °C`) : text;
+    const devRow = ([key, name, pick, why, opt]) => {
       const cur = d[key];
       const open = this._s.pk === key;
-      const st = this._state(cur);
-      const subText = key === "health_entity" ? sub.replace("80 %", `${d.battery_health_pct ?? 80} %`) : key === "grid_voltage_entity" ? `${sub} Threshold ${d.grid_voltage_threshold ?? 100} V.` : sub;
-      const err = this._fieldErrFor(key);
+      const info = this._s.openInfo === key;
       let panel = "";
       if (open) {
         const q = (this._s.pkq || "").toLowerCase();
         const list = (this._cands[key] || []).filter((o) => !q || `${o.name} ${o.entity_id}`.toLowerCase().includes(q)).slice(0, 80);
         panel = `<div class="picker"><input class="inp" type="search" data-pk-search="1" value="${esc(this._s.pkq || "")}" placeholder="Search entities…" autocomplete="off" aria-label="Search entities">
-          <div class="pk-results">${list.length ? list.map((o) => `<button class="${o.entity_id === cur ? "on" : ""}" data-act="pk-pick" data-v="${key}|${esc(o.entity_id)}"><b>${esc(o.name)}</b><small>${esc(o.entity_id)}</small></button>`).join("")
+          <div class="pk-results">${list.length ? list.map((o) => `<button type="button" class="${o.entity_id === cur ? "on" : ""}" data-act="pk-pick" data-v="${key}|${esc(o.entity_id)}"><b>${esc(o.name)}</b><small>${esc(o.entity_id)}</small></button>`).join("")
             : `<div class="small" style="padding:10px 12px">Nothing of that kind${q ? " matches" : " in this house"}.</div>`}</div></div>`;
       }
-      return `<div class="devw" data-field="${key}"><div class="row tall"><div class="grow"><div>${esc(name)}${opt ? `<span class="optional">optional</span>` : ""}</div><div class="mono">${esc(cur || "none")}</div><div class="sub">${esc(subText)}</div>${ferrHtml(err)}</div>
-        <span class="col-read">${esc(cur ? reading(st) : "")}</span>${opt && cur ? `<button class="btn sm quiet" data-act="pk-clear" data-v="${key}" aria-label="Clear ${esc(name)}">Clear</button>` : ""}<button class="btn sm quiet" aria-expanded="${open}" data-act="pk-open" data-v="${key}">${cur ? "Change" : "Choose"}</button></div>${panel}</div>`;
-    }).join("");
-    sec.push(`<section id="devices"><div class="sl">Devices <span class="est">— works with any battery that has an AC output switch</span></div><div class="band">${rows}</div></section>`);
+      return `<div class="devw" data-field="${key}"><div class="drow"><span class="dn">${esc(name)}</span><span class="did">${esc(cur || "")}</span>`
+        + `<span class="dv${cur ? "" : " np"}">${esc(cur ? reading(this._state(cur)) : "Not picked")}</span>`
+        + `<span class="info-wrap"><button type="button" class="info" aria-label="About ${esc(name)}" aria-expanded="${info}" data-act="dev-info" data-v="${key}">i</button></span>`
+        + (opt && cur ? `<button type="button" class="btn sm quiet xb" aria-label="Clear ${esc(name)}" data-act="pk-clear" data-v="${key}">✕</button>` : `<span class="slot"></span>`)
+        + `<button type="button" class="btn sm quiet" aria-expanded="${open}" data-act="pk-open" data-v="${key}">${cur ? "Change" : "Pick"}</button>`
+        + (info ? `<div class="info-pop dpop" role="note"><b>${esc(name)}</b><div><span class="pl">Pick:</span>${esc(devText(key, pick))}</div><div><span class="pl">Why:</span>${esc(devText(key, why))}</div></div>` : "")
+        + `</div>${ferrHtml(this._fieldErrFor(key))}${panel}</div>`;
+    };
+    const detOpen = this._detailsOpen();
+    const picked = DEVICE_DETAILS.filter(([key]) => d[key]).length;
+    sec.push(`<section id="devices"><div class="sl">Devices <span class="est">— works with any battery that has an AC output switch</span></div>${
+      DEVICE_GROUPS.map(([title, rows]) => `<div class="dg-h">${esc(title)}</div><div class="band">${rows.map(devRow).join("")}</div>`).join("")}
+      <div class="dg-h">Battery details</div><div class="band dd-band"><button type="button" class="dg-tog" aria-expanded="${detOpen}" data-act="dev-details"><span class="chev" aria-hidden="true">▸</span><span><b>Battery details</b><span class="est"> · ${picked} of ${DEVICE_DETAILS.length} picked · temperature, health, power, limits…</span></span></button>${
+        detOpen ? DEVICE_DETAILS.map(devRow).join("") : ""}</div></section>`);
     // Before / when the power goes / when it doesn't come
     sec.push(`<section><div class="sl">Before a planned outage</div><div class="band"><div class="form">${this._field("Turn the battery’s AC on",
       this._num("lead_min", d.lead_min, { min: 1, max: 240, unit: "min before", aria: "Minutes before a planned outage" }), "While the grid is on, the house still runs from the grid; the battery only takes over when the power goes.")}</div></div></section>`);
@@ -2978,7 +3052,7 @@ class BackupPowerPage extends HTMLElement {
       ${check("phone-add", "", this._s.addPhone, "Add another phone", "Any notify service from the Home Assistant app")}${addList}
       ${check("toggle", "ask_ha", d.ask_ha, "Home Assistant", "A notification in the sidebar, and the question on this page")}
       ${check("toggle", "ask_panels", d.ask_panels, "Panels · NSPanel Companion", "All panels show the question with a countdown. Needs the panel app update that adds countdown questions; until then panels show it as an important notification without the timer.")}
-      ${ferrHtml(this._fieldErrFor("phones"))}</div></div></section>`);
+      ${ferrHtml(this._fieldErrFor("phones"))}</div>${this._testQuestion()}</div></section>`);
     // Charging
     const chg = !!d.charger_entity;
     sec.push(`<section><div class="sl">Charging</div><div class="band">
@@ -2996,6 +3070,48 @@ class BackupPowerPage extends HTMLElement {
       <div class="row tall"><div class="grow"><div>Also as sensors</div><div class="sub">Next planned outage, outages today and this month, hours without power this month, and whether an answer is awaited — for dashboards and your own automations.</div></div></div></div></section>`);
     sec.push(this._linkedModules());
     return `<main>${sec.join("")}</main>`;
+  }
+
+  /** Battery details: folded unless the viewer opened it (remembered in this browser) or a field there needs fixing. */
+  _detailsOpen() {
+    if (this._fieldErr && DETAIL_KEYS.has(this._fieldErr.field)) return true;
+    if (DETAIL_KEYS.has(this._s.pk)) return true;
+    if (this._s.det == null) {
+      try { this._s.det = localStorage.getItem(DET_KEY) === "open"; } catch (_e) { this._s.det = false; }
+    }
+    return this._s.det;
+  }
+
+  /** Who is asked › Send a test question: the button, and how the last test went. */
+  _testQuestion() {
+    const t = this._data?.test || { status: "idle" };
+    const d = this._draft || {};
+    const saved = this._settings || {};
+    // The test goes to who is saved: with unsaved changes here it would not go where the ticks say.
+    const unsaved = ["phones", "ask_ha", "ask_panels"].some((k) => JSON.stringify(d[k] ?? null) !== JSON.stringify(saved[k] ?? null));
+    const busy = this._s.busy === "tq";
+    const off = busy || unsaved || t.status === "waiting";
+    let st = "";
+    if (this._tqErr) st = `<div class="tq-st" role="alert">${esc(this._tqErr)}</div>`;
+    else if (t.status === "waiting") st = `<div class="tq-st" role="status"><span>Sent at ${esc(this._hm(T(t.sent_at)))} · waiting for an answer…</span><button type="button" class="lnk" data-act="tq-cancel">Cancel</button></div>`;
+    else if (t.status === "answered") st = `<div class="tq-st ok" role="status">✓ Test answered on ${esc(t.answered_by || "—")} at ${esc(this._hm(T(t.answered_at)))} · ${esc(TQ_ANSWER[t.answer] || "—")} · the others were cleared</div>`;
+    else if (t.status === "expired") st = `<div class="tq-st" role="status">No answer in 10 min</div>`;
+    return `<div class="tq"><button type="button" class="btn sm" data-act="tq-send"${off ? " disabled" : ""}>Send a test question</button><span class="hint">${
+      unsaved ? "Save first — the test goes to who is saved." : "Sends Keep on / Turn off to everyone ticked above. Nothing is switched."}</span></div>${st}`;
+  }
+
+  async _testCall(type) {
+    this._tqErr = null;
+    this._s.busy = "tq";
+    this._render();
+    try {
+      const r = await this._hass.callWS({ type });
+      if (r?.test && this._data) this._data = { ...this._data, test: r.test };
+    } catch (err) {
+      this._tqErr = errText(err);
+    }
+    this._s.busy = null;
+    this._render();
   }
 
   /** The Links kit's section, with NSPanel Companion as a plain row: it carries the questions, it isn't linked. */
