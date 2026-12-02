@@ -1248,3 +1248,20 @@ async def test_failed_setup_stops_the_coordinator(hass, hass_storage, at_t0, not
         await hass.async_block_till_done(wait_background_tasks=True)
     [c] = made
     assert c.stopped and not hass.data.get(DOMAIN)
+
+
+async def test_an_idle_battery_reporting_zero_time_left_is_not_empty(hass, hass_storage, at_t0, notify):
+    # EcoFlow reports "discharge remaining time" 0 min when nothing draws from it.
+    freezer = at_t0
+    storage(hass_storage, {"capacity_wh": 2048, "power_out_entity": "sensor.battery_out",
+                           "time_left_entity": "sensor.battery_left"})
+    house(hass, grid="on", ac="off", level=95)
+    hass.states.async_set("sensor.battery_out", "0", {"unit_of_measurement": "W"})
+    hass.states.async_set("sensor.battery_left", "0", {"unit_of_measurement": "min", "device_class": "duration"})
+    entry, c = await start(hass, freezer)
+    await advance(hass, freezer, 150)
+    assert c.data["battery"]["runtime_min"] is None
+    assert all(p["key"] != "wont_last" for p in c.data["problems"])
+    hass.states.async_set("sensor.battery_out", "512", {"unit_of_measurement": "W"})
+    await advance(hass, freezer, 60)
+    assert c.data["battery"]["runtime_min"] == pytest.approx(95 / 100 * 2048 / 512 * 60)

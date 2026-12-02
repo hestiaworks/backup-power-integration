@@ -94,9 +94,12 @@ def reachable(hass: HomeAssistant, s: dict) -> bool:
 
 
 def runtime_min(hass: HomeAssistant, s: dict, level: float | None) -> float | None:
-    """Time left entity; else level × capacity / power out; else unknown."""
+    """Time left entity; else level × capacity / power out; else unknown.
+
+    A time left of 0 is not trusted: EcoFlow reports 0 whenever nothing draws from the battery.
+    """
     left = minutes_of(state_of(hass, s, "time_left_entity"))
-    if left is not None:
+    if left is not None and left > 0:
         return left
     cap, out = s.get("capacity_wh"), to_float(state_of(hass, s, "power_out_entity"))
     if level is None or not cap or out is None or out <= 0:
