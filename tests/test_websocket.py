@@ -362,6 +362,7 @@ async def test_unlink_kept_when_the_other_module_refuses(hass, hass_storage, at_
     ("settings/save", {"settings": {}}), ("find_queue", {"city": "a", "street": "b", "house": "1"}),
     ("answer", {"question_id": "x", "answer": "keep"}), ("check_schedule", {}), ("links", {}),
     ("link", {"domain": "ebus_boiler"}), ("unlink", {"domain": "ebus_boiler"}),
+    ("test_question", {}), ("test_question/cancel", {}),
 ])
 async def test_non_admin_refused(hass, hass_storage, at_t0, notify, hass_ws_client, hass_read_only_access_token,
                                  command, data):

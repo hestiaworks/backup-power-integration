@@ -303,6 +303,7 @@ def build_data(c: BackupPowerCoordinator, now: datetime) -> dict[str, Any]:
             ) / 3600, 2),
         },
         "log": [{**e, "at": iso(e["at"])} for e in c.history.log(day, now + timedelta(seconds=1))][-LOG_TAIL:],
+        "test": dict(c.test),
         "diagnostics": {
             "ha_off_gap_min": c.ha_off_gap_min, "lines": list(c.diagnostics),
             "started_at": iso(c.started_at), "booted": c.booted,

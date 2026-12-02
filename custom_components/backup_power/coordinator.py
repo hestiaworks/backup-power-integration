@@ -31,7 +31,7 @@ from homeassistant.helpers.event import async_track_state_change_event, async_tr
 from homeassistant.util import dt as dt_util
 
 from . import battery, energy
-from .asking import CLOSE_TITLE, AskTargets, Asker
+from .asking import CLOSE_TITLE, TEST_NOTIFICATION, AskTargets, Asker
 from .charging import ChargeSettings, Charging
 from .flow import (
     AcOff, AcOn, Ask, CloseQuestion, FireEvent, Flow, FlowSettings, NotAsked, Notice, Question,
@@ -43,7 +43,7 @@ from .schedule import Address, FetchResult, ScheduleKeeper, VolynSource
 from .settings import validate_settings
 from .store import _DETAIL_ENTITIES, _DEVICE_ENTITIES, BackupPowerStore, HistoryStore
 from .view import (
-    answer_log, ask_text, build_data, hm, nobody_answered_off_log, question_kind, reachable,
+    answer_log, ask_text, build_data, hm, iso, nobody_answered_off_log, question_kind, reachable,
     result_text, runtime_min, state_of, switch_of, to_float,
 )
 from .volyn import Window
@@ -54,6 +54,28 @@ TICK = timedelta(seconds=15)
 HEARTBEAT = timedelta(seconds=60)
 GAP = timedelta(minutes=2)  # last_seen older than this at start: Home Assistant was off
 _ON_OFF = ("on", "off")
+
+# Settings › Who is asked › Send a test question: asked like a real "keep" question, answered by
+# the first copy, and never handed to the flow — nothing is switched, logged or counted.
+TEST_PREFIX = "test-"
+TEST_TTL = timedelta(minutes=10)
+TEST_TITLE = "Test question"
+TEST_MESSAGE = "Test — nothing will be switched. Keep the battery’s AC on?"
+_ANSWER_TEXT = {"keep": "Keep on", "off": "Turn off"}
+
+
+class TestRefused(Exception):
+    """A test question can't go out now; `code` for the page, the message to show."""
+
+    __test__ = False  # not a pytest class
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+def _test_idle() -> dict[str, Any]:
+    return {"status": "idle", "sent_at": None, "answered_by": None, "answer": None, "answered_at": None}
 
 
 def _stub(question_id: str, now: datetime) -> Question:
@@ -117,6 +139,9 @@ class BackupPowerCoordinator:
         self._charger_task: asyncio.Task | None = None
         self._stopped = False
         self._saved: dict | None = None
+        self.test: dict[str, Any] = _test_idle()  # what the page shows under Who is asked
+        self._test_q: Question | None = None  # the test question waiting for an answer
+        self._test_targets: AskTargets | None = None
 
     # ---- settings → modules ---------------------------------------------------
 
@@ -271,6 +296,7 @@ class BackupPowerCoordinator:
 
     @callback
     def _tick(self, _now) -> None:
+        self._expire_test(dt_util.utcnow())
         self._request_run()
 
     async def _heartbeat(self, _now) -> None:
@@ -460,6 +486,13 @@ class BackupPowerCoordinator:
                             f"The power is still on {self.settings['off_wait_min']} min after the planned start",
                             "Schedule")
         await self.asker.ask(q, title, message, self._targets())
+        if self._test_q is not None:
+            # a real question replaces a waiting test: its copies go, so only the real one is answered
+            test = self._test_q
+            self._test_q = None
+            self._set_test(status="idle")
+            self._spawn(self.asker.close(test, "Test question cancelled — a real question was asked",
+                                         self._test_targets, notification_id=TEST_NOTIFICATION))
 
     async def _record_no_cut(self, q: Question) -> None:
         """A planned cut that did not come is a history record too (no minutes out), so the page can list it."""
@@ -686,6 +719,8 @@ class BackupPowerCoordinator:
     async def answer(self, question_id: str | None, answer: str, by: str) -> bool:
         if self._stopped or answer not in ("keep", "off"):
             return False
+        if question_id is not None and question_id.startswith(TEST_PREFIX):
+            return await self._test_answer(question_id, answer, by)  # never reaches the flow
         task = self._spawn(self._answer(question_id, answer, by))
         return False if task is None else await task
 
@@ -702,6 +737,64 @@ class BackupPowerCoordinator:
                 await self._save_all()
         self._notify()
         return bool(acts)
+
+    # ---- the test question ------------------------------------------------------------------
+
+    def _set_test(self, **change: Any) -> None:
+        """A new status replaces the test's state (waiting, idle) or adds to it (answered, expired)."""
+        base = _test_idle() if change.get("status") in ("idle", "waiting") else self.test
+        self.test = {**base, **change}
+        if self.data:
+            self.data = {**self.data, "test": dict(self.test)}
+        self._notify()
+
+    async def send_test(self) -> dict[str, Any]:
+        """Ask the saved targets a test question; raises TestRefused when it can't go out now."""
+        async with self._lock:
+            if self._stopped:
+                raise TestRefused("stopped", "Backup power is stopping.")
+            if self.flow.question is not None:
+                raise TestRefused("question_open", "A real question is open — answer that first.")
+            if self._test_q is not None:
+                raise TestRefused("test_waiting", "A test question is already waiting for an answer.")
+            targets = self._targets()
+            if not (targets.phones or targets.ha or targets.panels):
+                raise TestRefused("nobody", "Nobody is ticked under Who is asked — tick someone and save first.")
+            now = dt_util.utcnow()
+            q = Question(f"{TEST_PREFIX}{int(now.timestamp())}", "keep", now, now + TEST_TTL, "off")
+            self._test_q, self._test_targets = q, targets
+            self._set_test(status="waiting", sent_at=iso(now))
+        await self.asker.ask(q, TEST_TITLE, TEST_MESSAGE, targets, notification_id=TEST_NOTIFICATION)
+        return dict(self.test)
+
+    async def _test_answer(self, question_id: str, answer: str, by: str) -> bool:
+        q = self._test_q
+        if q is None or q.id != question_id:
+            return False
+        self._test_q = None
+        self._set_test(status="answered", answered_by=by, answer=answer, answered_at=iso(dt_util.utcnow()))
+        await self.asker.close(q, f"Test answered on {by} · {_ANSWER_TEXT[answer]}", self._test_targets,
+                               notification_id=TEST_NOTIFICATION)
+        return True
+
+    async def cancel_test(self) -> bool:
+        q = self._test_q
+        if q is None:
+            return False
+        self._test_q = None
+        self._set_test(status="idle")
+        await self.asker.close(q, "Test question cancelled", self._test_targets, notification_id=TEST_NOTIFICATION)
+        return True
+
+    @callback
+    def _expire_test(self, now: datetime) -> None:
+        q = self._test_q
+        if q is None or now < q.deadline:
+            return
+        self._test_q = None
+        self._set_test(status="expired")
+        self._spawn(self.asker.close(q, "Test question: no answer in 10 min", self._test_targets,
+                                     notification_id=TEST_NOTIFICATION))
 
     async def check_schedule(self) -> FetchResult | None:
         address = self._address()

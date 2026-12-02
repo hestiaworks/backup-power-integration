@@ -18,6 +18,7 @@ _LOGGER = logging.getLogger(__name__)
 PAGE_URL = "/backup-power"
 ACTION_PREFIX = "BACKUP_POWER_"
 QUESTION_NOTIFICATION = "backup_power_question"
+TEST_NOTIFICATION = "backup_power_test_question"  # its own, so a real question's is never dismissed by a test
 NOTICE_NOTIFICATION = "backup_power_notice"
 CLOSE_TITLE = "Backup power"
 PANEL_HINT = "\nAnswer on your phone or the Backup power page."
@@ -121,7 +122,10 @@ class Asker:
             {"title": title, "message": message, "importance": importance, "device_id": devices},
         )
 
-    async def ask(self, q: Question, title: str, message: str, targets: AskTargets) -> None:
+    async def ask(
+        self, q: Question, title: str, message: str, targets: AskTargets,
+        notification_id: str = QUESTION_NOTIFICATION,
+    ) -> None:
         self._phones = list(targets.phones)
         data: dict[str, Any] = {
             "tag": _tag(q),
@@ -145,7 +149,7 @@ class Asker:
                 "persistent_notification",
                 "create",
                 {
-                    "notification_id": QUESTION_NOTIFICATION,
+                    "notification_id": notification_id,
                     "title": title,
                     "message": f"{message}\n\n[Answer on the Backup power page]({PAGE_URL})",
                 },
@@ -154,7 +158,8 @@ class Asker:
             await self._panels_send(message + PANEL_HINT, "important", title)
 
     async def close(
-        self, q: Question, result_text: str, targets: AskTargets, keep_action: bool = False
+        self, q: Question, result_text: str, targets: AskTargets, keep_action: bool = False,
+        notification_id: str = QUESTION_NOTIFICATION,
     ) -> None:
         """Clear the question everywhere and say how it ended.
 
@@ -172,7 +177,7 @@ class Asker:
             )
             await self._call("notify", svc, result)
         await self._call(
-            "persistent_notification", "dismiss", {"notification_id": QUESTION_NOTIFICATION}
+            "persistent_notification", "dismiss", {"notification_id": notification_id}
         )
         if targets.panels:
             await self._panels_send(result_text, "normal", CLOSE_TITLE)

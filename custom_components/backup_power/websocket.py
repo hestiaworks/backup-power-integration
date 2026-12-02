@@ -20,6 +20,7 @@ from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN, VERSION
 from . import energy
+from .coordinator import TestRefused
 from .energy import series as _series
 from .services import LINKABLE
 from .view import _win, iso
@@ -445,8 +446,34 @@ async def ws_unlink(hass, connection, msg) -> None:
     connection.send_result(msg["id"], {"unlinked": domain})
 
 
+# ---- test question -----------------------------------------------------------------------------
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/test_question"})
+@websocket_api.async_response
+async def ws_test_question(hass, connection, msg) -> None:
+    """Send a test question to the saved targets; nothing is switched by its answer."""
+    try:
+        test = await _runtime(hass).coordinator.send_test()
+    except TestRefused as err:
+        connection.send_error(msg["id"], err.code, str(err))
+        return
+    connection.send_result(msg["id"], {"ok": True, "test": test})
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/test_question/cancel"})
+@websocket_api.async_response
+async def ws_test_question_cancel(hass, connection, msg) -> None:
+    if not await _runtime(hass).coordinator.cancel_test():
+        connection.send_error(msg["id"], "no_test", "No test question is waiting.")
+        return
+    connection.send_result(msg["id"], {"ok": True})
+
+
 COMMANDS = (ws_subscribe, ws_history, ws_settings_get, ws_settings_save, ws_find_queue, ws_answer,
-            ws_check_schedule, ws_links, ws_link, ws_unlink)
+            ws_check_schedule, ws_links, ws_link, ws_unlink, ws_test_question, ws_test_question_cancel)
 
 
 @callback
