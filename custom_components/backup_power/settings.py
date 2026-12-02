@@ -1,0 +1,68 @@
+"""Checking settings from the page before they are saved."""
+
+from __future__ import annotations
+
+import math
+from typing import Any
+
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
+
+from .store import _DETAIL_ENTITIES, _DEVICE_ENTITIES, default_settings
+
+_MINUTES = ("refresh_min", "lead_min", "keep_answer_min", "off_wait_min", "off_answer_min",
+            "steady_grid_min", "grid_undetectable_min", "startup_grace_min")
+_RANGES: dict[str, tuple[float, float]] = {
+    **{k: (1, 240) for k in _MINUTES},
+    "stale_hours": (1, 72), "loss_debounce_s": (0, 600), "grid_voltage_threshold": (0, 400),
+    "charge_start_below": (0, 100), "charge_stop_at": (0, 100), "topup_hours": (0, 24),
+    "battery_hot_c": (-40, 100), "battery_cold_c": (-40, 100), "battery_health_pct": (0, 100),
+    "command_verify_s": (1, 60), "command_tries": (1, 5),  # at most ~10 min under the pass lock
+}
+_BOOLS = ("use_schedule", "ac_off_after_restore", "ask_ha", "ask_panels", "critical_keep", "ask_keep", "manage_charging")
+
+
+def _number(v: Any, lo: float, hi: float) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and lo <= v <= hi
+
+
+def validate_settings(hass: HomeAssistant, s: dict[str, Any], changed) -> dict[str, str]:
+    known = default_settings()
+    reg = er.async_get(hass)
+    errors: dict[str, str] = {}
+
+    def bad(key: str) -> None:
+        errors.setdefault(key, f"invalid:{key}")
+
+    for key in changed:
+        v = s[key]
+        if key not in known:
+            bad(key)
+        elif key in _RANGES:
+            if not _number(v, *_RANGES[key]):
+                bad(key)
+        elif key in _DEVICE_ENTITIES + _DETAIL_ENTITIES:
+            if v is not None and (not isinstance(v, str) or (
+                    hass.states.get(v) is None and reg.async_get(v) is None)):
+                bad(key)
+        elif key in _BOOLS:
+            if not isinstance(v, bool):
+                bad(key)
+        elif key in ("keep_answer", "off_answer"):
+            if v not in ("keep", "off"):
+                bad(key)
+        elif key in ("city", "street", "house"):
+            if not isinstance(v, str):
+                bad(key)
+        elif key == "phones":
+            if not isinstance(v, list) or not all(isinstance(p, str) and p for p in v):
+                bad(key)
+        elif key == "capacity_wh":
+            if v is not None and not _number(v, 1, 1_000_000):
+                bad(key)
+    if not errors:
+        if s["charge_start_below"] >= s["charge_stop_at"]:
+            bad("charge_start_below" if "charge_start_below" in changed else "charge_stop_at")
+        if s["battery_cold_c"] >= s["battery_hot_c"]:
+            bad("battery_cold_c" if "battery_cold_c" in changed else "battery_hot_c")
+    return errors

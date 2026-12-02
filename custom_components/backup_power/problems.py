@@ -1,0 +1,269 @@
+"""The problem catalogue. Pure: no Home Assistant imports."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from typing import Literal
+
+from .const import (
+    DEFAULT_BATTERY_COLD_C,
+    DEFAULT_BATTERY_HEALTH_PCT,
+    DEFAULT_BATTERY_HOT_C,
+    DEFAULT_REFRESH_MIN,
+)
+from .grid import GridReading
+from .volyn import Window
+
+PROBLEM_KEYS = (
+    "wont_last",
+    "battery_unreachable",
+    "ac_timeout_on",
+    "schedule_stale",
+    "battery_hot",
+    "battery_cold",
+    "charger_not_charging",
+    "outlet_turns_on",
+    "grid_undetectable",
+    "health_low",
+    "nobody_answered",
+)
+
+NOT_CHARGING_AFTER = timedelta(minutes=5)
+NOT_CHARGING_BELOW_W = 10
+NOBODY_ANSWERED_FOR = timedelta(hours=24)
+_AC_TIMEOUT_OFF = {"never", "0", "off"}
+
+
+@dataclass(frozen=True)
+class Problem:
+    key: str
+    severity: Literal["critical", "warning", "info"]
+    title: str
+    detail: str
+    since: datetime
+
+
+@dataclass
+class ProblemContext:
+    now: datetime
+    grid: GridReading
+    next_window: Window | None = None
+    runtime_min: float | None = None
+    battery_unreachable_since: datetime | None = None
+    ac_timeout: str | None = None
+    schedule_stale_since: datetime | None = None
+    battery_temp: float | None = None
+    health: float | None = None
+    outlet_on: bool | None = None
+    power_in: float | None = None
+    outlet_power_on_behavior: str | None = None
+    last_nobody_answered: datetime | None = None
+    thresholds: dict = field(default_factory=dict)
+    # first-seen time per problem key, tracked by the coordinator
+    since: dict[str, datetime] = field(default_factory=dict)
+    outlet_on_since: datetime | None = None
+    load_w: float | None = None
+    charging_until: datetime | None = None
+    battery_last_seen: datetime | None = None
+    schedule_read_at: datetime | None = None
+    refresh_min: int = DEFAULT_REFRESH_MIN
+    answer_timeout_min: int | None = None
+    power_back_at: datetime | None = None
+
+
+def _hm(t: datetime) -> str:
+    return t.strftime("%H:%M")
+
+
+def _duration(minutes: float) -> str:
+    total = max(0, int(round(minutes)))
+    h, m = divmod(total, 60)
+    if h and m:
+        return f"{h} h {m} min"
+    if h:
+        return f"{h} h"
+    return f"{m} min"
+
+
+def _num(value: float) -> str:
+    return f"{value:g}".replace("-", "−")
+
+
+def evaluate(ctx: ProblemContext) -> list[Problem]:
+    th = ctx.thresholds
+    hot_c = th.get("hot_c", DEFAULT_BATTERY_HOT_C)
+    cold_c = th.get("cold_c", DEFAULT_BATTERY_COLD_C)
+    health_pct = th.get("health_pct", DEFAULT_BATTERY_HEALTH_PCT)
+    now = ctx.now
+    out: list[Problem] = []
+
+    def add(key: str, severity: str, title: str, detail: str, since=None) -> None:
+        out.append(
+            Problem(key, severity, title, detail, since or ctx.since.get(key, now))
+        )
+
+    w = ctx.next_window
+    if w is not None and ctx.runtime_min is not None:
+        length = (w.end - w.start).total_seconds() / 60
+        if ctx.runtime_min < length:
+            if ctx.load_w is not None:
+                lead = f"At the current {ctx.load_w:g} W it has about "
+            else:
+                lead = "It has about "
+            detail = (
+                f"{lead}{_duration(ctx.runtime_min)}; the "
+                f"{_hm(w.start)}\u2013{_hm(w.end)} outage is {_duration(length)}."
+            )
+            if ctx.charging_until is not None:
+                detail += (
+                    f" It is charging until {_hm(ctx.charging_until)} \u2014 or "
+                    f"turn something big off before {_hm(w.start)}."
+                )
+            add(
+                "wont_last",
+                "warning",
+                "Battery won\u2019t last the next planned outage",
+                detail,
+            )
+
+    if ctx.battery_unreachable_since is not None:
+        since = ctx.battery_unreachable_since
+        seen = _hm(ctx.battery_last_seen or since)
+        if ctx.grid.state == "lost":
+            add(
+                "battery_unreachable",
+                "critical",
+                f"Battery not reachable · last seen {seen}",
+                "The house is on the battery and Home Assistant can’t switch its "
+                "AC. Answers can’t be carried out — use the battery’s own "
+                "app or buttons.",
+                since,
+            )
+        else:
+            add(
+                "battery_unreachable",
+                "warning",
+                f"Battery not reachable · last seen {seen}",
+                "Home Assistant can’t switch its AC until it is back. Check the "
+                "battery’s Wi-Fi and its app. Becomes Critical during an outage.",
+                since,
+            )
+
+    t = ctx.ac_timeout
+    if t is not None and str(t).strip().casefold() not in _AC_TIMEOUT_OFF:
+        shown = str(t).strip()
+        try:
+            shown = f"{float(shown):g} min"
+        except ValueError:
+            pass
+        add(
+            "ac_timeout_on",
+            "warning",
+            f"Battery’s own AC timeout is on ({shown})",
+            f"The battery turns AC off by itself when little is drawn for {shown} "
+            "— it could do that during an outage, whatever you answered. "
+            "Set AC timeout to Never on the battery.",
+        )
+
+    if ctx.schedule_stale_since is not None:
+        since = ctx.schedule_stale_since
+        detail = f"energy.volyn.ua hasn\u2019t answered since {_hm(since)}."
+        if ctx.schedule_read_at is not None:
+            detail += f" The schedule read at {_hm(ctx.schedule_read_at)} is still used"
+            if w is not None:
+                detail += f", so AC still turns on before {_hm(w.start)}"
+            detail += "."
+        detail += f" Trying every {ctx.refresh_min} min."
+        add(
+            "schedule_stale",
+            "warning",
+            f"Schedule not updated for {_duration((now - since).total_seconds() / 60)}",
+            detail,
+            since,
+        )
+
+    if ctx.battery_temp is not None and ctx.battery_temp > hot_c:
+        add(
+            "battery_hot",
+            "warning",
+            f"Battery hot · {_num(ctx.battery_temp)} °C",
+            f"Above {_num(hot_c)} °C it stops charging and may limit what it "
+            "gives. Give it air and keep it away from heaters.",
+        )
+
+    if ctx.battery_temp is not None and ctx.battery_temp < cold_c:
+        add(
+            "battery_cold",
+            "warning",
+            f"Battery too cold to charge · {_num(ctx.battery_temp)} °C",
+            f"Below {_num(cold_c)} °C it won’t take a charge. Charging "
+            "starts again by itself when it warms up.",
+        )
+
+    if (
+        ctx.outlet_on
+        and ctx.outlet_on_since is not None
+        and now - ctx.outlet_on_since >= NOT_CHARGING_AFTER
+        and ctx.power_in is not None
+        and ctx.power_in < NOT_CHARGING_BELOW_W
+    ):
+        mins = (now - ctx.outlet_on_since).total_seconds() / 60
+        add(
+            "charger_not_charging",
+            "warning",
+            "Charger outlet on, but the battery isn’t charging",
+            f"The outlet has been on for {_duration(mins)} and the battery takes "
+            f"{_num(ctx.power_in)} W. Check the cable and the battery’s AC "
+            "charging setting.",
+            ctx.outlet_on_since,
+        )
+
+    b = ctx.outlet_power_on_behavior
+    if b is not None and str(b).strip().casefold() != "off":
+        add(
+            "outlet_turns_on",
+            "info",
+            "Charger outlet turns itself on after a power cut",
+            f"Its power-on behaviour is {b}, not Off, so after an outage it may "
+            "start charging before the grid is steady. Set it to Off.",
+        )
+
+    if ctx.grid.undetectable:
+        add(
+            "grid_undetectable",
+            "critical",
+            "Grid can’t be detected",
+            "Neither the grid device nor the reference device on the reserve line "
+            "can be reached — the radio network is down — so outages "
+            "can’t be noticed and nobody is asked when the power goes. "
+            "Planned outages still turn AC on.",
+        )
+
+    if ctx.health is not None and ctx.health < health_pct:
+        add(
+            "health_low",
+            "info",
+            f"Battery health {_num(ctx.health)} %",
+            f"Below {_num(health_pct)} % it holds noticeably less. Times on this "
+            "page already allow for it.",
+        )
+
+    la = ctx.last_nobody_answered
+    if la is not None and timedelta(0) <= now - la < NOBODY_ANSWERED_FOR:
+        detail = f"At {_hm(la)} the question went unanswered"
+        if ctx.answer_timeout_min is not None:
+            detail += f" for {ctx.answer_timeout_min} min"
+        detail += ", so AC turned off and Home Assistant went off with it."
+        if ctx.power_back_at is not None:
+            detail += f" The power came back at {_hm(ctx.power_back_at)}."
+        detail += " Clears itself after a day."
+        add(
+            "nobody_answered",
+            "info",
+            "Last outage: nobody answered, AC was turned off",
+            detail,
+            la,
+        )
+
+    return out

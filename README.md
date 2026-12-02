@@ -1,0 +1,140 @@
+# Backup power
+
+A Home Assistant integration for a house with a backup battery (a portable
+power station that can run an air conditioner, or anything else on the reserve
+line) and a grid that is switched off on a schedule.
+
+It reads the planned outage schedule for your address from Volynoblenergo,
+turns the battery's AC output on shortly before a planned outage, notices when
+the grid really goes away and comes back, keeps the battery charged between two
+levels, and remembers every outage. It adds a sidebar page, *Backup power*,
+with the situation now, the history and the settings.
+
+## What it does
+
+- **Schedule.** It looks up the planned outages for your city, street and house
+  on the Volynoblenergo site every 30 minutes. If the site cannot be reached or
+  answers with something unexpected, the last good schedule is kept and the page
+  says how old it is. A failed look-up is never taken as "no outages".
+- **AC on before a planned outage.** Ten minutes before a planned window (change
+  it in Settings), the battery's AC output is switched on, so the reserve line
+  is live when the grid goes. It checks that the switch really changed and tries
+  again if it did not.
+- **Two questions.** The integration can ask you, on your phones, in Home
+  Assistant and on NSPanel panels:
+  - *Keep AC on?* when the power goes out while AC is on. You have 5 minutes.
+    With no answer AC is turned off, and Home Assistant, which runs on the
+    battery's AC, goes off with it.
+  - *Turn AC off?* when a planned window passed without the grid going away (the
+    outage was cancelled or shifted). You have 10 minutes after waiting 30
+    minutes. With no answer, AC is turned off.
+  The defaults, the waiting times and which places ask are all settings. If Home
+  Assistant restarts while a question is open, it picks up where it was: a
+  question whose time ran out meanwhile gets its default, the others carry on.
+- **Charging.** The charger outlet is switched on when the battery drops below a
+  start level (88 % by default) and off at a stop level (95 %), and it tops the
+  battery up for the two hours before a planned window.
+- **History.** Every outage, planned or not: when it started and ended, how long
+  it lasted, whether AC was kept on and who decided, and (if you add the battery
+  details) how much battery it used. Pick 24 h, 7 d, 30 d or custom days.
+- **Problems.** Each problem is shown on the page and is also a `binary_sensor`
+  with device class `problem` and a `severity` attribute (`critical`, `warning`,
+  `info`), for example the schedule being stale, the battery not answering or
+  AC not turning off.
+
+## Events
+
+Two events go onto the Home Assistant event bus, for your own automations.
+
+| Event | When | Data |
+| --- | --- | --- |
+| `backup_power_outage_started` | The grid went away | `started`, `planned` |
+| `backup_power_restored` | The grid is back and steady | `started`, `ended`, `minutes_out`, `planned`, `ac_kept_on`, `answered_by`, `battery_used`, `approximate` |
+
+For example, to tell the family when the power is back:
+
+```yaml
+automation:
+  - alias: Power is back
+    triggers:
+      - trigger: event
+        event_type: backup_power_restored
+    actions:
+      - action: notify.notify
+        data:
+          message: >-
+            Power is back after {{ trigger.event.data.minutes_out }} minutes.
+```
+
+## Choosing the devices
+
+Open *Backup power* in the sidebar, Settings, Devices.
+
+- **Grid device.** A device that is powered only from the grid: something on a
+  circuit that goes dead when the grid goes (a Zigbee plug or a socket with
+  voltage reporting works well). When it stops answering, that is the first sign
+  of an outage. Do not pick anything on the battery's reserve line.
+- **Reference device on the reserve line** (optional). A device that stays on
+  the battery during an outage, and is on the **same Zigbee network** as the grid
+  device. If the grid device stops answering but this one still does, the power
+  is really out. If neither answers, the Zigbee network itself is down and the
+  integration assumes nothing. Without a reference device it cannot tell these
+  two cases apart, so it is worth adding.
+- **Grid voltage** (optional). A voltage sensor on the same circuit. Below 100 V
+  the grid counts as gone.
+- **AC output switch.** The switch that turns the battery's AC output on and off.
+- **Battery level.** The battery's charge in percent.
+- **Charger outlet.** The switch that feeds the charger. It may be the same
+  device as the grid device.
+- **Battery details** (optional). Temperatures, health, cycles, power in and
+  out, time to full and time left, and so on. They enable the battery warnings
+  (too hot, too cold, health below 80 %) and the "battery used" figure in the
+  history.
+
+Also fill in your city, street and house in Settings, and pick the phones that
+should be asked.
+
+### How quickly an outage is noticed
+
+The grid is declared lost when the grid device has been unavailable for the
+Zigbee2MQTT availability timeout (set in Zigbee2MQTT, for a mains-powered device
+it is typically 10 minutes by default; lower it for the grid device if you want
+a faster answer) plus a further 30 seconds of debounce. A voltage sensor reports
+faster than a plug going quiet. Power is considered back after the grid has been
+steady for 5 minutes.
+
+## Settings switches
+
+- **Ask whether to keep AC on** (`ask_keep`) turns the questions above on or
+  off. Off means the defaults are used without asking anyone.
+- **Manage charging** (`manage_charging`) lets the integration switch the charger
+  outlet. Turn it off if something else charges the battery.
+
+If you already have an automation that charges the battery only while the grid
+is up (a "grid-gated charger"), turn it off once this integration manages
+charging, or the two will fight over the same outlet.
+
+## Services
+
+| Service | What it does |
+| --- | --- |
+| `backup_power.answer` | Answer an open question (`keep` or `off`) (admin) |
+| `backup_power.check_schedule` | Fetch the schedule now (admin) |
+| `backup_power.link` / `unlink` | Link or unlink another module (admin) |
+
+All four refuse a non-admin user. Automations (which call
+with no user) and admins may call them.
+
+## Install
+
+In Home Assistant's Marketplace (HACS), add
+`hestiaworks/backup-power-integration` as a custom repository of type
+*Integration*, install *Backup power*, restart, then add the integration under
+Settings → Devices & services. There is nothing to fill in; open *Backup power*
+in the sidebar and set the devices, your address and your phones there.
+
+## Development
+
+```sh
+python -m pytest -q
+```

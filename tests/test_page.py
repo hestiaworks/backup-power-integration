@@ -1,0 +1,65 @@
+"""The Backup power page: an admin-only sidebar panel, its module served with a cache key."""
+
+import json
+from pathlib import Path
+
+from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL, DATA_PANELS
+
+from custom_components.backup_power.const import DOMAIN, PAGE_COMPONENT, PAGE_MODULE_URL, PAGE_URL_PATH, VERSION
+
+from .test_coordinator import at_t0, house, start, storage, Switches  # noqa: F401
+
+ROOT = Path(__file__).resolve().parents[1] / "custom_components/backup_power"
+
+
+async def _setup(hass, hass_storage, at_t0):
+    storage(hass_storage)
+    Switches(hass)
+    house(hass)
+    return await start(hass, at_t0)
+
+
+def test_the_cache_key_follows_the_manifest():
+    manifest = json.loads((ROOT / "manifest.json").read_text())
+    assert VERSION == manifest["version"]
+    assert PAGE_MODULE_URL == f"/{DOMAIN}/frontend/backup-power-page.js?v={manifest['version']}"
+
+
+def test_it_defines_the_element_home_assistant_looks_for():
+    assert f'"ha-panel-{PAGE_COMPONENT}"' in (ROOT / "frontend/backup-power-page.js").read_text()
+
+
+async def test_page_registered_admin_only(hass, hass_storage, at_t0):
+    entry, _ = await _setup(hass, hass_storage, at_t0)
+    panel = hass.data[DATA_PANELS][PAGE_URL_PATH]
+    assert PAGE_URL_PATH == "backup-power"
+    assert panel.component_name == PAGE_COMPONENT == "backup-power-page"
+    assert panel.require_admin is True
+    assert panel.sidebar_title == "Backup power" and panel.sidebar_icon == "mdi:home-battery"
+    assert PAGE_MODULE_URL in hass.data[DATA_EXTRA_MODULE_URL].urls
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert PAGE_URL_PATH not in hass.data[DATA_PANELS]
+    # set up again in the same run: the static path is not registered twice
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert PAGE_URL_PATH in hass.data[DATA_PANELS]
+
+
+async def test_static_path_served(hass, hass_storage, at_t0, hass_client):
+    await _setup(hass, hass_storage, at_t0)
+    client = await hass_client()
+    res = await client.get(PAGE_MODULE_URL)
+    assert res.status == 200
+    assert 'customElements.define("ha-panel-backup-power-page"' in await res.text()
+    font = await client.get(f"/{DOMAIN}/frontend/fonts/barlow-400.woff2")
+    assert font.status == 200
+
+
+def test_fonts_are_the_shared_ones():
+    ufh = ROOT.parents[2] / "underfloor-heating-integration/custom_components/underfloor_heating/frontend/fonts"
+    names = sorted(p.name for p in (ROOT / "frontend/fonts").iterdir())
+    assert {"barlow-400.woff2", "barlow-500.woff2", "barlow-600.woff2", "barlow-700.woff2", "roboto-mono-latin.woff2", "OFL.txt"} <= set(names)
+    if ufh.exists():  # the sibling is only there on a development machine
+        for n in names:
+            assert (ROOT / "frontend/fonts" / n).read_bytes() == (ufh / n).read_bytes(), n

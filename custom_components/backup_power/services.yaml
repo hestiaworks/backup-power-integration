@@ -1,0 +1,13 @@
+answer:
+  fields:
+    question_id: {required: true, selector: {text: {}}}
+    answer: {required: true, selector: {select: {options: [keep, off]}}}
+check_schedule:
+link:
+  fields:
+    domain: {required: true, selector: {text: {}}}
+    entry_id: {required: true, selector: {text: {}}}
+    version: {required: true, selector: {text: {}}}
+unlink:
+  fields:
+    domain: {required: true, selector: {text: {}}}

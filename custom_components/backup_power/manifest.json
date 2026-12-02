@@ -1,0 +1,24 @@
+{
+  "domain": "backup_power",
+  "name": "Backup power",
+  "after_dependencies": [
+    "recorder",
+    "logbook",
+    "mobile_app",
+    "persistent_notification"
+  ],
+  "codeowners": [
+    "@theseus-elysium"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "frontend",
+    "http"
+  ],
+  "documentation": "https://github.com/hestiaworks/backup-power-integration",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/hestiaworks/backup-power-integration/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

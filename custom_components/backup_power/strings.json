@@ -1,0 +1,61 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Backup power",
+        "description": "Nothing to fill in here. Settings live on the Backup power page."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Backup power is already set up"
+    }
+  },
+  "services": {
+    "answer": {
+      "name": "Answer",
+      "description": "Answer the open question (Keep AC on? or Turn AC off?). Keep with the id of a failing off stops trying to turn AC off. Admins only.",
+      "fields": {
+        "question_id": {
+          "name": "Question id",
+          "description": "The id from the state sensor's question_id (or off_retry_question_id) attribute."
+        },
+        "answer": {
+          "name": "Answer",
+          "description": "keep: AC stays on. off: AC is turned off."
+        }
+      }
+    },
+    "check_schedule": {
+      "name": "Check schedule",
+      "description": "Read the outage schedule for the address now. Admins only."
+    },
+    "link": {
+      "name": "Link",
+      "description": "Link another module (ebus_boiler, underfloor_heating, room_thermostat, nspanel_companion). No minimum version is required of the caller in this build. Admins only.",
+      "fields": {
+        "domain": {
+          "name": "Domain",
+          "description": "The linking module's domain."
+        },
+        "entry_id": {
+          "name": "Entry id",
+          "description": "The linking module's config entry id."
+        },
+        "version": {
+          "name": "Version",
+          "description": "The linking module's version."
+        }
+      }
+    },
+    "unlink": {
+      "name": "Unlink",
+      "description": "Unlink another module. Admins only.",
+      "fields": {
+        "domain": {
+          "name": "Domain",
+          "description": "The module's domain."
+        }
+      }
+    }
+  }
+}

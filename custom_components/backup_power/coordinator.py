@@ -1,0 +1,759 @@
+"""Ties the pure modules to Home Assistant.
+
+A 15 s tick and every state change of a picked entity ask for a pass; passes
+run one at a time under a lock and changes that arrive meanwhile are folded
+into a single rerun. A pass: the grid detector reads the grid device, the flow
+steps (or boots, once, after the startup grace), its actions run strictly in
+order, the charger rule runs, and `data` is rebuilt (see view.py for its keys).
+
+AC commands run inside the pass: the note is saved before AC goes off, and a
+failed command is handed back to the flow, which retries it (every 2 min, at
+once when the battery answers again). Charger commands, schedule reads and
+passes run as background tasks, so they never hold up Home Assistant's start.
+
+The schedule is read every `refresh_min`, on a settings save and on
+`check_schedule()`; `last_seen` is saved every minute.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Callable
+from dataclasses import asdict, replace
+from datetime import datetime, timedelta
+from typing import Any
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP
+from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
+from homeassistant.util import dt as dt_util
+
+from . import battery, energy
+from .asking import CLOSE_TITLE, AskTargets, Asker
+from .charging import ChargeSettings, Charging
+from .flow import (
+    AcOff, AcOn, Ask, CloseQuestion, FireEvent, Flow, FlowSettings, NotAsked, Notice, Question,
+    RecordOutage, StopRetry, WriteNote,
+)
+from .grid import GridDetector, GridInputs, GridReading
+from .problems import _duration
+from .schedule import Address, FetchResult, ScheduleKeeper, VolynSource
+from .settings import validate_settings
+from .store import _DETAIL_ENTITIES, _DEVICE_ENTITIES, BackupPowerStore, HistoryStore
+from .view import (
+    answer_log, ask_text, build_data, hm, nobody_answered_off_log, question_kind, reachable,
+    result_text, runtime_min, state_of, switch_of, to_float,
+)
+from .volyn import Window
+
+_LOGGER = logging.getLogger(__name__)
+
+TICK = timedelta(seconds=15)
+HEARTBEAT = timedelta(seconds=60)
+GAP = timedelta(minutes=2)  # last_seen older than this at start: Home Assistant was off
+_ON_OFF = ("on", "off")
+
+
+def _stub(question_id: str, now: datetime) -> Question:
+    """A closed question known only by its id (enough to clear and answer it on phones)."""
+    return Question(question_id, question_kind(question_id), now, now, "off")
+
+
+def _note_dict(note) -> dict | None:
+    if note is None:
+        return None
+    d = asdict(note)
+    d["started"] = note.started.isoformat()
+    d["planned_start"] = note.planned_start.isoformat() if note.planned_start else None
+    return d
+
+
+class BackupPowerCoordinator:
+    def __init__(
+        self, hass: HomeAssistant, entry: ConfigEntry, store: BackupPowerStore, history: HistoryStore
+    ) -> None:
+        self.hass = hass
+        self.entry = entry
+        self.store = store
+        self.history = history
+        now = dt_util.utcnow()
+        self.started_at = now
+        s = store.settings
+        self.detector = GridDetector(now, grace_s=s["startup_grace_min"] * 60, **self._grid_kw())
+        self.flow = Flow(self._flow_settings(), store.flow)
+        self.charging = Charging(self._charge_settings(), store.charging)
+        stale = timedelta(hours=s["stale_hours"])
+        self.keeper = (
+            ScheduleKeeper.from_dict({**store.schedule, "stale_after_s": stale.total_seconds()})
+            if store.schedule else ScheduleKeeper(stale)
+        )
+        self.source = VolynSource(hass)
+        self.asker = Asker(hass, self.answer)
+        self.reading = GridReading("unknown", now, False, False)
+        self.data: dict[str, Any] = {}
+        self.booted = False
+        self.problem_since: dict[str, datetime] = {}
+        self.unreachable_since: datetime | None = None
+        self.battery_last_seen: datetime | None = None
+        self.ha_off_gap_min: int | None = None
+        self.diagnostics: list[str] = []
+        self.last_seen_at_start = store.last_seen
+        self.clean_stop_at_start = store.clean_stop
+        self._command_failed_at: datetime | None = None
+        self._schedule_fail_since: datetime | None = None
+        self._off_failing = self.flow.retrying  # an AC off failed and the flow is retrying it
+        self._on_failing = self.flow.on_retrying  # the planned AC on failed and is being retried
+        self._lock = asyncio.Lock()
+        self._listeners: list[Callable[[], None]] = []
+        self._on_stop: list[Callable[[], None]] = []
+        self._unsubs: list[Callable[[], None]] = []
+        self._watch: list[Callable[[], None]] = []
+        self._refresh_unsub: Callable[[], None] | None = None
+        self._tasks: set[asyncio.Task] = set()
+        self._run_task: asyncio.Task | None = None
+        self._dirty = False
+        self._charger_task: asyncio.Task | None = None
+        self._stopped = False
+        self._saved: dict | None = None
+
+    # ---- settings → modules ---------------------------------------------------
+
+    @property
+    def settings(self) -> dict[str, Any]:
+        return self.store.settings
+
+    @property
+    def charger_busy(self) -> bool:
+        return self._charger_task is not None and not self._charger_task.done()
+
+    def _grid_kw(self) -> dict[str, Any]:
+        s = self.settings
+        return {"debounce_s": s["loss_debounce_s"], "min_voltage": s["grid_voltage_threshold"],
+                "undetectable_s": s["grid_undetectable_min"] * 60}
+
+    def _flow_settings(self) -> FlowSettings:
+        s = self.settings
+        return FlowSettings(
+            use_schedule=s["use_schedule"], lead_min=s["lead_min"],
+            keep_answer_min=s["keep_answer_min"], keep_default=s["keep_answer"],
+            no_cut_wait_min=s["off_wait_min"], off_answer_min=s["off_answer_min"],
+            off_default=s["off_answer"], steady_min=s["steady_grid_min"],
+            ac_off_after_restore=s["ac_off_after_restore"], ask_keep=s["ask_keep"],
+        )
+
+    def _charge_settings(self) -> ChargeSettings:
+        s = self.settings
+        return ChargeSettings(s["charge_start_below"], s["charge_stop_at"], s["steady_grid_min"], s["topup_hours"])
+
+    def _targets(self) -> AskTargets:
+        s = self.settings
+        return AskTargets(list(s["phones"]), bool(s["ask_ha"]), bool(s["ask_panels"]), bool(s["critical_keep"]))
+
+    def _address(self) -> Address | None:
+        s = self.settings
+        parts = [str(s.get(k) or "").strip() for k in ("city", "street", "house")]
+        return Address(*parts) if all(parts) else None
+
+    def windows(self) -> list[Window]:
+        return self.keeper.windows() if self.settings["use_schedule"] else []
+
+    def next_window(self, now: datetime) -> Window | None:
+        return next((w for w in self.windows() if w.end > now), None)
+
+    def schedule_stale_since(self, now: datetime) -> datetime | None:
+        if not self.settings["use_schedule"] or self._address() is None:
+            return None
+        good = self.keeper.last_good()
+        if good is not None:
+            return good.fetched_at if self.keeper.stale(now) else None
+        since = self._schedule_fail_since
+        if since is not None and now - since >= timedelta(hours=self.settings["stale_hours"]):
+            return since
+        return None
+
+    # ---- life cycle -------------------------------------------------------------
+
+    async def async_start(self) -> None:
+        self.asker.async_start()
+        self._watch_entities()
+        self._unsubs += [
+            async_track_time_interval(self.hass, self._tick, TICK),
+            async_track_time_interval(self.hass, self._heartbeat, HEARTBEAT),
+            self.hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, self._on_ha_stop),
+        ]
+        self._schedule_refresh()
+        if self._address() is not None:
+            self._spawn(self.check_schedule())
+        await self._run()
+
+    def _cancel_timers(self) -> None:
+        for unsub in self._unsubs + self._watch:
+            unsub()
+        self._unsubs, self._watch = [], []
+        if self._refresh_unsub is not None:
+            self._refresh_unsub()
+            self._refresh_unsub = None
+
+    async def async_stop(self) -> None:
+        self._stopped = True
+        self._cancel_timers()
+        self.asker.async_stop()
+        for task in list(self._tasks):
+            task.cancel()
+        self._listeners.clear()
+        for closer in list(self._on_stop):
+            closer()
+        self._on_stop.clear()
+        await self._save_all(last_seen=True)
+        await self.history.async_flush()
+
+    async def _on_ha_stop(self, _event: Event) -> None:
+        self._stopped = True
+        self._cancel_timers()
+        for task in list(self._tasks):
+            task.cancel()
+        self.store.clean_stop = True
+        await self._save_all(last_seen=True)
+        await self.history.async_flush()
+
+    def _watch_entities(self) -> None:
+        for unsub in self._watch:
+            unsub()
+        ids = sorted({e for e in (self.settings.get(k) for k in _DEVICE_ENTITIES + _DETAIL_ENTITIES) if e})
+        self._watch = [async_track_state_change_event(self.hass, ids, self._changed)] if ids else []
+
+    def _schedule_refresh(self) -> None:
+        if self._refresh_unsub is not None:
+            self._refresh_unsub()
+            self._refresh_unsub = None
+        if self.settings["use_schedule"] and not self._stopped:
+            self._refresh_unsub = async_track_time_interval(
+                self.hass, self._refresh_tick, timedelta(minutes=self.settings["refresh_min"])
+            )
+
+    @callback
+    def _spawn(self, coro, name: str = "backup_power") -> asyncio.Task | None:
+        """Tracked, so unloading cancels it; background, so Home Assistant's start never waits on it."""
+        if self._stopped:
+            coro.close()
+            return None
+        task = self.hass.async_create_background_task(coro, name, eager_start=False)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+        return task
+
+    @callback
+    def _request_run(self) -> None:
+        """At most one pass waiting: changes during a pass fold into one rerun."""
+        if self._run_task is not None and not self._run_task.done():
+            self._dirty = True
+            return
+        self._run_task = self._spawn(self._run_loop())
+
+    async def _run_loop(self) -> None:
+        while True:
+            self._dirty = False
+            await self._run()
+            if not self._dirty or self._stopped:
+                return
+
+    @callback
+    def _changed(self, event: Event) -> None:
+        if event.data.get("entity_id") == self.settings.get("ac_entity"):
+            old, new = event.data.get("old_state"), event.data.get("new_state")
+            if new is not None and new.state in _ON_OFF:
+                self._command_failed_at = None  # the battery reads again
+                if old is None or old.state not in _ON_OFF:
+                    self.flow.retry_now()  # back from unavailable: a failed off goes now
+        self._request_run()
+
+    @callback
+    def _tick(self, _now) -> None:
+        self._request_run()
+
+    async def _heartbeat(self, _now) -> None:
+        self.store.last_seen = dt_util.utcnow()
+        await self.store.async_save()
+
+    @callback
+    def _refresh_tick(self, _now) -> None:
+        if self._address() is not None:
+            self._spawn(self.check_schedule())
+
+    @property
+    def stopped(self) -> bool:
+        return self._stopped
+
+    @callback
+    def async_add_listener(self, update: Callable[[], None]) -> Callable[[], None]:
+        self._listeners.append(update)
+
+        def remove() -> None:
+            if update in self._listeners:
+                self._listeners.remove(update)
+
+        return remove
+
+    @callback
+    def async_on_stop(self, closer: Callable[[], None]) -> Callable[[], None]:
+        """Called when the coordinator is stopped (the entry unloads): lets the page's subscriptions end."""
+        self._on_stop.append(closer)
+
+        def remove() -> None:
+            if closer in self._on_stop:
+                self._on_stop.remove(closer)
+
+        return remove
+
+    def _notify(self) -> None:
+        for update in list(self._listeners):
+            update()
+
+    async def _save_all(self, last_seen: bool = False) -> None:
+        self.store.flow = self.flow.snapshot()
+        self.store.charging = self.charging.snapshot()
+        self.store.schedule = self.keeper.as_dict()
+        if last_seen:
+            self.store.last_seen = dt_util.utcnow()
+        self._saved = {"flow": self.store.flow, "charging": self.store.charging, "schedule": self.store.schedule}
+        await self.store.async_save()
+
+    # ---- one pass -------------------------------------------------------------------
+
+    def _grid_inputs(self) -> GridInputs:
+        s = self.settings
+        eid = s.get("grid_entity")
+        st, ref = state_of(self.hass, s, "grid_entity"), state_of(self.hass, s, "reference_entity")
+        return GridInputs(
+            grid_state=st.state if st is not None else None,
+            grid_is_binary=bool(eid) and eid.startswith("binary_sensor."),
+            voltage=to_float(state_of(self.hass, s, "grid_voltage_entity")),
+            reference_state=ref.state if ref is not None else None,
+        )
+
+    async def _run(self) -> None:
+        async with self._lock:
+            if self._stopped:
+                return
+            now = dt_util.utcnow()
+            s = self.settings
+            self.reading = self.detector.update(now, self._grid_inputs())
+            if not s.get("grid_entity"):
+                self.reading = replace(self.reading, undetectable=False)  # nothing picked yet
+            level = to_float(state_of(self.hass, s, "level_entity"))
+            ac = switch_of(self.hass, s, "ac_entity")
+            if not self.booted:
+                if now - self.started_at >= timedelta(minutes=s["startup_grace_min"]):
+                    await self._boot(now, ac, level)
+            else:
+                prev = self.flow.question
+                await self._execute(self.flow.step(now, self.reading, ac, level, self.windows()), prev)
+                self._charge(now, level)
+            await self._close_stale_charge(now)
+            if self._off_failing and not self.flow.retrying:
+                self._off_failing = False  # abandoned, kept on, or the outage closed
+                self.store.extra.pop("nobody_answered_held", None)
+            if self._on_failing and not self.flow.on_retrying and self.flow.state.value not in ("armed", "waiting_for_cut"):
+                self._on_failing = False  # the window ended or was left
+            self._update_data(now)
+            snap = {"flow": self.flow.snapshot(), "charging": self.charging.snapshot(),
+                    "schedule": self.keeper.as_dict()}
+            if snap != self._saved:
+                await self._save_all()
+        self._notify()
+
+    async def _boot(self, now: datetime, ac: bool | None, level: float | None) -> None:
+        self.booted = True
+        last = self.last_seen_at_start
+        if last is not None and self.flow.note is None and self.started_at - last > GAP:
+            self.ha_off_gap_min = round((self.started_at - last).total_seconds() / 60)
+            self.diagnostics.append(f"Home Assistant was off {self.ha_off_gap_min} min")
+        prev = self.flow.question
+        await self._execute(self.flow.boot(now, self.reading, ac, level, self.windows()), prev)
+        self.store.clean_stop = False
+        await self._save_all()
+
+    async def _execute(self, acts: list, prev: Question | None) -> None:
+        questions = {prev.id: prev} if prev is not None else {}
+        pending: CloseQuestion | None = None
+        not_asked = False  # the off below is the default applied unasked, logged with it
+        for i, a in enumerate(acts):
+            try:
+                now = dt_util.utcnow()
+                if isinstance(a, Ask):
+                    questions[a.question.id] = a.question
+                    await self._ask(now, a.question)
+                elif isinstance(a, CloseQuestion):
+                    q = questions.get(a.id) or _stub(a.id, now)
+                    questions[a.id] = q
+                    await self._closed(now, a, q)
+                    if any(isinstance(b, (AcOn, AcOff)) for b in acts[i + 1:]):
+                        pending = a  # the result depends on whether AC actually switches
+                    else:
+                        await self._close(a, q, None)
+                elif isinstance(a, NotAsked):
+                    not_asked = True
+                    what = "keeping AC on" if a.result == "keep" else "turning AC off"
+                    await self._log(now, "Power went out", f"Not asked, as set — {what}", "Grid")
+                elif isinstance(a, WriteNote):
+                    self.store.note = _note_dict(a.note)
+                    await self._save_all()
+                elif isinstance(a, StopRetry):
+                    self.store.extra.pop("nobody_answered_held", None)
+                    await self._log(now, "You kept AC on", f"Answered on {a.by}" if a.by else None, "You")
+                elif isinstance(a, (AcOn, AcOff)):
+                    was_retry = self._off_failing
+                    try:
+                        ok = await self._switch_ac(now, a)
+                    except Exception as err:  # noqa: BLE001 - the decision stands: retried like a refusal
+                        _LOGGER.exception("Backup power: switching AC failed")
+                        ok = False
+                        await self._command_failed(dt_util.utcnow(), a, str(err) or type(err).__name__,
+                                                   was_retry if isinstance(a, AcOff) else self._on_failing)
+                    if not ok and not_asked and not was_retry and isinstance(a, AcOff) and self.flow.retrying:
+                        # nobody was asked, so no question carries the failure to the phones
+                        await self.asker.notice(CLOSE_TITLE, "Couldn’t turn AC off · trying again every 2 min",
+                                                self._targets())
+                    if ok and pending is None and not was_retry and not not_asked and isinstance(a, AcOff) \
+                            and a.reason in ("outage", "no_cut"):
+                        await self._log_held_off(dt_util.utcnow(), a.reason)
+                    if pending is not None:
+                        q, on = questions[pending.id], isinstance(a, AcOn)
+                        if ok and not on and pending.by is None and pending.result == "off":
+                            await self._log(dt_util.utcnow(), *nobody_answered_off_log(
+                                q.kind, self.settings["off_wait_min"]))
+                        await self._close(pending, q, None if ok else on)
+                        pending = None
+                elif isinstance(a, RecordOutage):
+                    await self._record(now, a)
+                elif isinstance(a, FireEvent):
+                    self.hass.bus.async_fire(a.event_type, a.data)
+                    restored = a.event_type.endswith("restored")
+                    why = f"Grid steady for {self.settings['steady_grid_min']} min" if restored else "Power went out"
+                    await self._log(now, f"{a.event_type} fired", why, "Event")
+                elif isinstance(a, Notice):
+                    await self._notice(a)
+            except Exception:  # noqa: BLE001 - one failing action must not drop a later AcOff
+                _LOGGER.exception("Backup power: action %s failed", a)
+        if pending is not None:
+            await self._close(pending, questions[pending.id], None)
+
+    async def _log_held_off(self, now: datetime, reason: str) -> None:
+        """An off decided while AC read unknown went through later."""
+        by = self.flow.off_answered_by
+        if by is None:
+            kind = "keep" if reason == "outage" else "off"
+            await self._log(now, *nobody_answered_off_log(kind, self.settings["off_wait_min"]))
+        else:
+            await self._log(now, "Battery AC turned off — you chose off", f"Answered on {by}", "You")
+
+    async def _ask(self, now: datetime, q: Question) -> None:
+        title, message = ask_text(q)
+        if q.kind == "off":
+            await self._record_no_cut(q)
+        if q.kind == "keep":
+            await self._log(now, "Power went out", "Asked whether to keep AC on", "Grid")
+        else:
+            await self._log(now, "Asked whether to turn AC off",
+                            f"The power is still on {self.settings['off_wait_min']} min after the planned start",
+                            "Schedule")
+        await self.asker.ask(q, title, message, self._targets())
+
+    async def _record_no_cut(self, q: Question) -> None:
+        """A planned cut that did not come is a history record too (no minutes out), so the page can list it."""
+        window = self.flow.armed_window
+        if window is None:
+            return
+        start, end = window
+        await self.history.add_outage({
+            "started": start, "ended": end, "planned": True, "no_cut": True, "ac_kept_on": False,
+            "answered_by": None, "approximate": False, "level_at_start": None, "level_at_end": None,
+            "minutes_out": 0, "decision": None, "planned_start": start, "question_id": q.id,
+        })
+
+    async def _closed(self, now: datetime, a: CloseQuestion, q: Question) -> None:
+        ex = self.store.extra
+        if q.kind == "off" and a.result in ("keep", "off"):
+            await self.history.update_outage(
+                a.id, decision=a.result, ac_kept_on=a.result == "keep", answered_by=a.by, closed_at=now)
+        if a.by is None and q.kind == "keep" and a.result == "off":
+            ex["last_nobody_answered"] = now.isoformat()
+            ex["last_nobody_answered_id"] = a.id
+        if a.result == "keep":
+            ex.pop("nobody_answered_held", None)  # a keep ends any retry
+        await self._log(now, *answer_log(a, q.kind, self.settings["off_wait_min"]))
+
+    async def _close(self, a: CloseQuestion, q: Question, failed_on: bool | None) -> None:
+        ex = self.store.extra
+        if failed_on is not None and ex.get("last_nobody_answered_id") == a.id:
+            # AC stayed on, so Home Assistant did not go off with it (yet: a retry restores it)
+            ex["nobody_answered_held"] = ex.pop("last_nobody_answered", None)
+            ex.pop("last_nobody_answered_id", None)
+        keep_action = failed_on is False and q.kind == "keep"  # stop the retry without cutting HA's power
+        await self.asker.close(q, result_text(a, failed_on), self._targets(), keep_action=keep_action)
+
+    async def _switch_ac(self, now: datetime, a: AcOn | AcOff) -> bool:
+        on = isinstance(a, AcOn)
+        s = self.settings
+        retry = self._off_failing and not on
+        if retry and a.reason == "outage":
+            self.reading = self.detector.update(dt_util.utcnow(), self._grid_inputs())
+            if self.reading.state != "lost":
+                # the grid came back during this pass: AC stays on; dropped when the outage closes
+                await self._execute(self.flow.ac_off_failed(dt_util.utcnow(), a.reason), None)
+                return False
+        if not on:
+            await self._save_all()  # the note and the snapshot first: HA may lose power next
+        if not s.get("ac_entity"):
+            return False
+        on_retry = on and self._on_failing
+        res = await battery.command(self.hass, s["ac_entity"], on,
+                                    verify_s=s["command_verify_s"], tries=s["command_tries"])
+        done = dt_util.utcnow()
+        if not res.ok:
+            await self._command_failed(done, a, res.error, retry or on_retry)
+            return False
+        self._command_failed_at = None
+        self._on_failing = False
+        if retry:
+            await self._retry_worked(done)
+        elif a.reason == "planned":
+            w = self.next_window(now)
+            why = "Planned outage" if w is None else (
+                f"Planned outage {hm(w.start)}–{hm(w.end)} in "
+                f"{max(0, round((w.start - now).total_seconds() / 60))} min"
+            )
+            await self._log(done, "Battery AC turned on", why, "Schedule")
+        elif a.reason == "after_restore":
+            await self._log(done, "Battery AC turned off", "Grid steady and no outage due within an hour", "Grid")
+        return True
+
+    async def _command_failed(self, done: datetime, a: AcOn | AcOff, error: str | None, retry: bool) -> None:
+        """The battery did not follow: the problem shows, and the flow tries again."""
+        on = isinstance(a, AcOn)
+        self._command_failed_at = done
+        self.unreachable_since = self.unreachable_since or done
+        if not retry:
+            await self._log(done, f"Couldn’t turn AC {'on' if on else 'off'}", error, "Battery")
+        if on:
+            self._on_failing = True
+            await self._execute(self.flow.ac_on_failed(done), None)
+        else:
+            self._off_failing = True
+            await self._execute(self.flow.ac_off_failed(done, a.reason), None)
+
+    async def _retry_worked(self, now: datetime) -> None:
+        """A failed off went through: say so, and send the result that was held back."""
+        self._off_failing = False
+        await self._log(now, "Battery AC turned off — after retrying", "The battery answers again", "Battery")
+        ex = self.store.extra
+        qid, by = self.flow.off_question_id, self.flow.off_answered_by
+        held = ex.pop("nobody_answered_held", None)
+        if held and qid is not None and by is None:
+            ex["last_nobody_answered"], ex["last_nobody_answered_id"] = held, qid
+        if qid is not None:
+            await self.asker.close(_stub(qid, now), result_text(CloseQuestion(qid, "off", by), None),
+                                   self._targets())
+        await self._save_all()
+
+    async def _record(self, now: datetime, a: RecordOutage) -> None:
+        minutes = round((a.ended - a.started).total_seconds() / 60)
+        if a.planned_start is not None:
+            await self.history.drop_no_cut(a.planned_start)  # the cut came: it did not fail to come
+        await self.history.add_outage({
+            **asdict(a), "minutes_out": minutes, "decision": (self.store.note or {}).get("decision"),
+        })
+        if a.approximate:
+            await self._log(now, "Power back · Home Assistant started",
+                            f"Out {_duration(minutes)}. Recorded from when Home Assistant stopped and started",
+                            "Grid")
+            return
+        why = f"Out {_duration(minutes)}"
+        if a.level_at_end is not None:
+            why += f" · battery {a.level_at_end:g} %"
+        await self._log(now, "Power back", why, "Grid")
+
+    async def _notice(self, a: Notice) -> None:
+        level = a.data.get("level")
+        runtime = runtime_min(self.hass, self.settings, level)
+        parts = ["Running on battery", "AC on"]
+        if level is not None:
+            parts.append(f"{round(level)} %")
+        if runtime is not None:
+            parts.append(f"about {_duration(runtime)}")
+        await self.asker.notice(CLOSE_TITLE, " · ".join(parts), self._targets())
+        await self._log(dt_util.utcnow(), "Running on battery", "AC was on when Home Assistant started", "Grid")
+
+    def _charge(self, now: datetime, level: float | None) -> None:
+        """Decide under the lock; switch beside it, one command at a time."""
+        s = self.settings
+        eid = s.get("charger_entity")
+        if not eid or self.charger_busy or not s.get("manage_charging", True):
+            # Off: the outlet is the owner's (open charges still close when it goes off). While a
+            # command is in flight, the outlet's state is ours, not the owner's.
+            return
+        w = self.next_window(now)
+        want = self.charging.step(now, self.reading, self.detector.present_since, level,
+                                  switch_of(self.hass, s, "charger_entity"), w)
+        if want is None:
+            return
+        if want == "on" and w is not None and level is not None and level >= s["charge_start_below"]:
+            why = f"Topping up before the {hm(w.start)} outage · battery {level:g} %"
+        else:
+            why = "Battery" + ("" if level is None else f" {level:g} %")
+        self._charger_task = self._spawn(self._charger_command(eid, want, level, why), "backup_power charger")
+
+    async def _charger_command(self, eid: str, want: str, level: float | None, why: str) -> None:
+        s = self.settings
+        try:
+            res = await battery.command(self.hass, eid, want == "on",
+                                        verify_s=s["command_verify_s"], tries=s["command_tries"])
+            now = dt_util.utcnow()
+            if not res.ok:
+                await self._log(now, f"Couldn’t turn the charger outlet {want}", res.error, "Charging")
+            elif want == "on":
+                self.charging.commanded("on")
+                await self._close_charge(now)  # one left open from before ends here
+                self.store.extra["charge_open"] = {
+                    "started": now.isoformat(), "reason": self._charge_reason(now, why)}
+                await self._log(now, "Charging started", why, "Charging")
+            else:
+                self.charging.commanded("off")
+                await self._close_charge(now)
+                lvl = "" if level is None else f" at {level:g} %"
+                await self._log(now, f"Charging stopped{lvl}", "Reached the stop level", "Charging")
+        finally:
+            self._charger_task = None
+            if not self._stopped:
+                self._request_run()
+
+    def _charge_reason(self, now: datetime, why: str) -> str:
+        """top_up before a planned outage; after_outage within 3 h of one ending; else the level rule."""
+        if why.startswith("Topping up"):
+            return "top_up"
+        recent = self.history.outages(now - timedelta(days=1), now + timedelta(seconds=1))
+        return "after_outage" if any(not r.get("no_cut") and now - r["ended"] <= timedelta(hours=3)
+                                     for r in recent) else "level"
+
+    async def _close_charge(self, ended: datetime) -> None:
+        """Keep the open charge, ended at `ended`, with the energy it took if power in is picked."""
+        opened = self.store.extra.pop("charge_open", None)
+        if not opened:
+            return
+        started = dt_util.parse_datetime(opened["started"])
+        if started is None:
+            return
+        ended = max(ended, started)
+        kwh = None
+        if self.settings.get("power_in_entity"):
+            kwh = await energy.kwh(self.hass, self.settings["power_in_entity"], [(started, ended)])
+            kwh = None if kwh is None else round(kwh, 3)
+        await self.history.add_charge({"started": started, "ended": ended, "reason": opened["reason"], "kwh": kwh})
+        await self.store.async_save()
+
+    async def _close_stale_charge(self, now: datetime) -> None:
+        """A charge is open but the outlet is off (or gone past the debounce): it ended when it went."""
+        if "charge_open" not in self.store.extra or self.charger_busy:
+            return
+        st = state_of(self.hass, self.settings, "charger_entity")
+        if st is None:
+            if not self.settings.get("charger_entity"):
+                await self._close_charge(now)
+            return
+        if st.state == "off":
+            await self._close_charge(st.last_changed)
+        elif st.state not in _ON_OFF and now - st.last_changed >= timedelta(seconds=self.settings["loss_debounce_s"]):
+            await self._close_charge(st.last_changed)
+
+    async def _log(self, at: datetime, text: str, why: str | None, kind: str) -> None:
+        await self.history.add_log(at, kind, text, why)
+
+    def _update_data(self, now: datetime) -> None:
+        s = self.settings
+        if not s.get("ac_entity"):
+            self.unreachable_since = None
+        elif reachable(self.hass, s) and self._command_failed_at is None:
+            self.battery_last_seen = now
+            self.unreachable_since = None
+        elif self.unreachable_since is None and (self.booted or self._command_failed_at):
+            self.unreachable_since = now  # entities come up late at start: not counted in the grace
+        self.data = build_data(self, now)
+
+    # ---- what the page and the services call ----------------------------------------------
+
+    async def answer(self, question_id: str | None, answer: str, by: str) -> bool:
+        if self._stopped or answer not in ("keep", "off"):
+            return False
+        task = self._spawn(self._answer(question_id, answer, by))
+        return False if task is None else await task
+
+    async def _answer(self, question_id: str | None, answer: str, by: str) -> bool:
+        async with self._lock:
+            if self._stopped:
+                return False
+            prev = self.flow.question
+            ac = switch_of(self.hass, self.settings, "ac_entity")  # an answer may come before the first step
+            acts = self.flow.answer(dt_util.utcnow(), question_id, answer, by, ac_on=ac, grid=self.reading)
+            await self._execute(acts, prev)
+            self._update_data(dt_util.utcnow())
+            if acts:
+                await self._save_all()
+        self._notify()
+        return bool(acts)
+
+    async def check_schedule(self) -> FetchResult | None:
+        address = self._address()
+        if address is None:
+            return None
+        result = await self.source.fetch(address, dt_util.utcnow())
+        async with self._lock:
+            if self._stopped:
+                return result
+            now = dt_util.utcnow()
+            before = (self.keeper.windows(), (self.keeper.last_result() or result).ok)
+            self.keeper.apply(result, now, self.reading.state == "lost")
+            if result.ok:
+                self._schedule_fail_since = None
+            elif self._schedule_fail_since is None:
+                self._schedule_fail_since = now
+            if (self.keeper.windows(), result.ok) != before:
+                if result.ok:
+                    await self._log(now, "Schedule read",
+                                    f"{len(self.keeper.windows())} planned outages known", "Schedule")
+                else:
+                    await self._log(now, "Couldn’t read the schedule", result.error, "Schedule")
+            self._update_data(now)
+            await self._save_all()
+        self._notify()
+        return result
+
+    async def find_queue(self, address: Address | dict) -> FetchResult:
+        if not isinstance(address, Address):
+            address = Address(*(str(address.get(k) or "").strip() for k in ("city", "street", "house")))
+        return await self.source.fetch(address, dt_util.utcnow())
+
+    async def save_settings(self, settings: dict[str, Any]) -> dict[str, str]:
+        """Validate and save; returns {} or {field: "invalid:<field>"} with nothing saved."""
+        settings = {k: (None if v == "" and k.endswith("_entity") else v) for k, v in settings.items()}
+        merged = {**self.settings, **settings}
+        errors = validate_settings(self.hass, merged, settings.keys())
+        if errors:
+            return errors
+        async with self._lock:
+            if merged.get("charger_entity") != self.settings.get("charger_entity"):
+                await self._close_charge(dt_util.utcnow())  # the old outlet is no longer ours to watch
+            self.store.settings = merged
+            self.flow.settings = self._flow_settings()
+            self.charging = Charging(self._charge_settings(), self.charging.snapshot())
+            self.detector.configure(**self._grid_kw())
+            self.keeper = ScheduleKeeper.from_dict(
+                {**self.keeper.as_dict(), "stale_after_s": merged["stale_hours"] * 3600}
+            )
+            await self._save_all()
+        self._watch_entities()
+        self._schedule_refresh()
+        self._spawn(self.check_schedule())
+        self._request_run()
+        return {}
