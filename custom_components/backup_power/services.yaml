@@ -1,7 +1,7 @@
 answer:
   fields:
     question_id: {required: true, selector: {text: {}}}
-    answer: {required: true, selector: {select: {options: [keep, off]}}}
+    answer: {required: true, selector: {select: {options: ["keep", "off"]}}}
 check_schedule:
 link:
   fields:
