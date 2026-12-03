@@ -391,6 +391,25 @@ button.save-state.bad{border:0;background:none;padding:0;color:var(--danger);tex
 .notice.error{background:var(--danger-wash);border-color:var(--danger)}
 .notice.plain{background:var(--surface)}
 .notice .grow{flex:1 1 260px;min-width:0}
+.bp{--danger-ink:#E5675C}
+.bp.light{--danger-ink:#B03328}
+.sl .dz-tag{padding:5px 10px;border-radius:999px;background:var(--danger-wash);color:var(--danger-ink);letter-spacing:.12em}
+.band.dz{border-color:var(--danger)}
+.band.dz > * + *{border-top-color:var(--line)}
+.dz-warn{display:flex;gap:12px;align-items:flex-start;padding:14px 20px;background:var(--danger-wash);font:400 13px/1.5 Barlow}
+.band.dz > .dz-warn + *{border-top-color:var(--danger)}
+.dz-warn svg,.dz-dlg svg{flex:none;color:var(--danger-ink)}
+.dz-warn svg{margin-top:2px}
+.bp.dz-layer{container-type:normal;min-height:0;background:none}
+.dz-scrim{position:fixed;inset:0;z-index:30;background:rgba(5,6,7,.72);display:flex;align-items:center;justify-content:center;padding:16px}
+.bp.light .dz-scrim{background:rgba(20,23,26,.45)}
+.dz-dlg{width:480px;max-width:100%;background:var(--surface);border:1px solid var(--danger);border-radius:2px;box-shadow:0 16px 48px rgba(0,0,0,.5)}
+.dz-dlg .dz-h{display:flex;gap:12px;align-items:flex-start;padding:20px 24px 8px;font:700 18px/1.3 Barlow}
+.dz-dlg .dz-h svg{margin-top:1px}
+.dz-dlg .dz-b{padding:4px 24px 20px 58px;font:400 14px/1.55 Barlow;color:var(--ink)}
+.dz-dlg .dz-f{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px;padding:14px 24px;border-top:1px solid var(--line)}
+.btn.dz-go{background:var(--danger);border-color:var(--danger);color:#FFFFFF}
+@container page (max-width:520px){.dz-dlg .dz-b{padding-left:24px}}
 .empty{padding:20px 16px;color:var(--muted)}
 /* ===== phone patterns (shared by all modules) ===== */
 @container page (max-width:760px){
@@ -668,6 +687,31 @@ const UNLOADED = "Backup power isn’t running, reconnecting…";
 
 // ---- Backup power: words and numbers, as the canvas says them ------------------------------------
 const BP = "backup_power";
+// The settings that decide whether Home Assistant survives a cut nobody answers: each change is
+// confirmed in a dialog before it goes into the draft, and the Save bar saves it as any other.
+const DANGER = new Set(["ask_keep", "keep_answer_min", "keep_answer"]);
+const DZ_ICON = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"></path><path d="M12 9v4"></path><path d="M12 17h.01"></path></svg>`;
+const DZ_BACK = "only the battery’s own app or buttons can turn it back on.";
+/** What a danger-zone change will do. keepAfter: AC stays on when nobody answers, after the change. */
+const dzWording = (key, from, to, keepAfter, mins) => {
+  if (key === "ask_keep" && !to) {
+    return ["Stop asking whether to keep AC on?", keepAfter
+      ? "When the power goes nobody is asked: AC simply stays on and the battery runs the house, at night or while you’re away, until the power returns or the battery runs low."
+      : `When the power goes nobody is asked: AC goes off the moment the power goes, and Home Assistant with it. Then ${DZ_BACK}`, "Stop asking"];
+  }
+  if (key === "ask_keep") {
+    return ["Ask again whether to keep AC on?", `When the power goes, your phones and panels are asked; if nobody answers in ${mins} min, AC ${
+      keepAfter ? "stays on." : "goes off, and Home Assistant with it."}`, "Start asking"];
+  }
+  if (key === "keep_answer_min") {
+    return [`Change “Wait for an answer” from ${from} to ${to} min?`, `When the power goes and nobody answers within ${to} min, AC ${
+      keepAfter ? "stays on and the battery keeps running the house." : `goes off, and Home Assistant with it. Then ${DZ_BACK}`}${
+      to < from ? " A shorter wait leaves less time to reach your phone." : ""}`, `Change to ${to} min`];
+  }
+  return to === "keep"
+    ? ["Keep AC on if nobody answers?", "An unanswered outage keeps the battery running the house, at night or while you’re away, until the power returns or the battery runs low.", "Keep AC on"]
+    : ["Turn AC off if nobody answers?", `An unanswered outage turns AC off, and Home Assistant with it. Then ${DZ_BACK}`, "Turn AC off"];
+};
 /** ISO time from the module → seconds. */
 const T = (iso) => (iso ? Date.parse(iso) / 1000 : null);
 const pad2 = (n) => String(n).padStart(2, "0");
@@ -1833,6 +1877,8 @@ class BackupPowerPage extends HTMLElement {
     super();
     this._root = this.attachShadow({ mode: "open" });
     this._s = { tab: tabFromHash() || "Now", openInfo: null, openDd: null, pk: null, pkq: "", group: "day", addPhone: false, busy: null };
+    this._dz = null; // the danger-zone change being confirmed: { key, from, to }
+    this._dzOk = {}; // danger-zone values confirmed into the draft since the last save
     this._data = null;
     this._settings = null;
     this._cands = {};
@@ -1860,6 +1906,16 @@ class BackupPowerPage extends HTMLElement {
       if (open && !inside && this._s.openInfo === open) this._set({ openInfo: null });
     });
     this._root.addEventListener("keydown", (e) => {
+      if (this._dz) {
+        // The confirmation holds the keyboard: Escape cancels, Tab stays on its two buttons.
+        if (e.key === "Escape") { e.preventDefault(); this._dzDone(false); }
+        else if (e.key === "Tab") {
+          e.preventDefault();
+          const next = this._root.activeElement?.id === "dz-cancel" ? "dz-ok" : "dz-cancel";
+          this._root.getElementById(next)?.focus();
+        }
+        return;
+      }
       if (e.key === "Escape" && this._s.openInfo && !this._s.openDd) {
         const key = this._s.openInfo;
         this._set({ openInfo: null });
@@ -1872,7 +1928,16 @@ class BackupPowerPage extends HTMLElement {
       this._set({ openDd: null });
       this._root.querySelector(`.dd-btn[data-v="${key}"]`)?.focus();
     });
-    this._root.addEventListener("pointerdown", (e) => { if (e.target.closest(".sb")) this._holdStart(e); else this._ck.down(e); });
+    // A changed "Wait for an answer" is confirmed when the viewer leaves its stepper: a tap elsewhere or focus moving on.
+    const inMinutes = (el) => !!el?.closest?.(".stp")?.querySelector('[data-field="keep_answer_min"]');
+    this._root.addEventListener("pointerdown", (e) => {
+      if (!inMinutes(e.target)) this._dzMinutes();
+      if (this._dz) return;
+      if (e.target.closest(".sb")) this._holdStart(e); else this._ck.down(e);
+    });
+    this._root.addEventListener("focusout", (e) => {
+      if (inMinutes(e.target) && !inMinutes(e.relatedTarget)) this._dzMinutes();
+    });
     for (const ev of ["pointerup", "pointercancel", "pointerleave"]) this._root.addEventListener(ev, () => this._holdStop());
     this._onHash = () => { const t = tabFromHash(); if (t && t !== this._s.tab) this._set({ tab: t }); };
     this._root.addEventListener("pointermove", (e) => this._ck.move(e));
@@ -2080,7 +2145,14 @@ class BackupPowerPage extends HTMLElement {
     if (act.startsWith("pp-")) { this._pk.click(act, v); return; }
     if (act.startsWith("lk-")) { this._lk.click(act, v); return; }
     const d = this._draft;
-    if (act === "noop") return;
+    if (act === "dz-ok" || act === "dz-cancel") { this._dzDone(act === "dz-ok"); return; }
+    if (act === "noop" || this._dz) return;
+    if (act === "toggle" && d && DANGER.has(v)) { this._dzAsk(v, d[v] === false); return; }
+    if (act === "set" && d && DANGER.has(v.split("|")[0])) {
+      const [k, val] = v.split("|");
+      if (d[k] !== val) this._dzAsk(k, val);
+      return;
+    }
     if (act === "dd") this._set({ openDd: this._s.openDd === v ? null : v, openInfo: null });
     else if (act === "dd-close") this._set({ openDd: null });
     else if (act === "dd-pick") { this._set({ openDd: null }); this._root.querySelector(".dd-btn")?.focus(); }
@@ -2092,7 +2164,7 @@ class BackupPowerPage extends HTMLElement {
     else if (act === "find") this._find();
     else if (act === "group") { this._s.group = v; this._ck.reset("ob"); this._render(); }
     else if (act === "goto-err") this._gotoErr();
-    else if (act === "revert") { this._root.activeElement?.blur(); this._draft = JSON.parse(JSON.stringify(this._settings)); this._error = null; this._fieldErr = null; Object.assign(this._s, { pk: null, addPhone: false }); this._render(); }
+    else if (act === "revert") { this._dzOk = {}; this._root.activeElement?.blur(); this._draft = JSON.parse(JSON.stringify(this._settings)); this._error = null; this._fieldErr = null; Object.assign(this._s, { pk: null, addPhone: false }); this._render(); }
     else if (act === "save") this._save();
     else if (act === "toggle" && d) { d[v] = !d[v]; this._render(); }
     else if (act === "set" && d) { const [k, val] = v.split("|"); d[k] = val; this._render(); }
@@ -2189,12 +2261,15 @@ class BackupPowerPage extends HTMLElement {
   async _save() {
     const bad = this._checkLimits() || this._crossCheck();
     if (bad) { this._fieldErr = bad; this._render(); requestAnimationFrame(() => this._gotoErr()); return; }
+    // A "Wait for an answer" typed but never confirmed (Save pressed straight from the field): confirm first.
+    if (this._dzPending()) { this._dzMinutes(); return; }
     // Only what changed is sent: the module checks each field it is given.
     const changed = Object.fromEntries(Object.keys(this._draft).filter((k) => countDiff(this._draft[k], this._settings[k])).map((k) => [k, this._draft[k]]));
     try {
       this._error = null;
       await this._hass.callWS({ type: `${BP}/settings/save`, settings: changed });
       this._settings = JSON.parse(JSON.stringify(this._draft));
+      this._dzOk = {};
       this._fieldErr = null;
       this._savedAt = Date.now();
       setTimeout(() => this._render(), 3100);
@@ -2209,6 +2284,53 @@ class BackupPowerPage extends HTMLElement {
       }
       this._refused(err);
     }
+  }
+
+  // ---- danger zone: confirm, then into the draft ------------------------
+
+  /** A danger-zone setting as last confirmed or saved. */
+  _dzBase(key) {
+    const v = key in this._dzOk ? this._dzOk[key] : this._settings?.[key];
+    return key === "ask_keep" ? v !== false : v;
+  }
+
+  _dzAsk(key, to) {
+    this._dz = { key, from: this._dzBase(key), to };
+    this._render();
+    requestAnimationFrame(() => this._root.getElementById("dz-cancel")?.focus());
+  }
+
+  /** "Wait for an answer" changed and not yet confirmed; a value out of range is left to the field's own check. */
+  _dzPending() {
+    const n = Number(this._draft?.keep_answer_min);
+    return !!this._draft && Number.isInteger(n) && n >= 1 && n <= 240 && n !== Number(this._dzBase("keep_answer_min"));
+  }
+
+  /** The minutes ask once the viewer is done with the field: focus or a tap leaves it, or Save. */
+  _dzMinutes() {
+    if (this._dz || this._s.tab !== "Settings" || !this._dzPending()) return;
+    this._dzAsk("keep_answer_min", Number(this._draft.keep_answer_min));
+  }
+
+  _dzDone(ok) {
+    const z = this._dz, d = this._draft;
+    if (!z) return;
+    this._dz = null;
+    if (d && ok) { d[z.key] = z.to; this._dzOk[z.key] = z.to; }
+    else if (d && z.key === "keep_answer_min") d[z.key] = z.from;
+    this._render();
+    const back = z.key === "keep_answer_min" ? `[data-field="keep_answer_min"]` : z.key === "ask_keep" ? `[data-v="ask_keep"]` : `[data-v="keep_answer|${z.to}"]`;
+    requestAnimationFrame(() => this._root.querySelector(back)?.focus());
+  }
+
+  _dzDialog() {
+    const z = this._dz, d = this._draft;
+    if (!z || !d) return "";
+    const keepAfter = (z.key === "keep_answer" ? z.to : d.keep_answer) === "keep";
+    const [title, body, go] = dzWording(z.key, z.from, z.to, keepAfter, this._dzBase("keep_answer_min"));
+    return `<div class="dz-scrim" data-act="dz-cancel"><div class="dz-dlg" role="alertdialog" aria-modal="true" aria-labelledby="dz-t" aria-describedby="dz-b" data-act="noop">
+      <div class="dz-h">${DZ_ICON}<span id="dz-t">${esc(title)}</span></div><div class="dz-b" id="dz-b">${esc(body)}</div>
+      <div class="dz-f"><button type="button" class="btn" id="dz-cancel" data-act="dz-cancel">Cancel</button><button type="button" class="btn dz-go" id="dz-ok" data-act="dz-ok">${esc(go)}</button></div></div></div>`;
   }
 
   /** What one field can't tell: the two charging levels. */
@@ -2349,7 +2471,9 @@ class BackupPowerPage extends HTMLElement {
     this._saveRoom = false;
     const chrome = `<div class="chrome">${this._appbar()}${this._tabs()}</div>`;
     const html = `<style>${STYLES}${CK_STYLES}${PK_STYLES}${LK_STYLES}${PAGE_STYLES}</style><div class="bp${this._saveRoom ? " save-room" : ""}">${chrome}${
-      this._error ? `<div class="notice error" role="alert">${esc(this._error)}</div>` : ""}${body}</div>`;
+      this._error ? `<div class="notice error" role="alert">${esc(this._error)}</div>` : ""}${body}</div>${
+      // Outside .bp: its container query would pin a fixed layer to the page instead of the screen.
+      tab === "Settings" && this._dz ? `<div class="bp dz-layer">${this._dzDialog()}</div>` : ""}`;
     if (html === this._html) return;
     this._html = html;
     if (!this._root.firstChild) {
@@ -3086,8 +3210,9 @@ class BackupPowerPage extends HTMLElement {
     // Before / when the power goes / when it doesn't come
     sec.push(`<section><div class="sl">Before a planned outage</div><div class="band"><div class="form">${this._field("Turn the battery’s AC on",
       this._num("lead_min", d.lead_min, { min: 1, max: 240, unit: "min before", aria: "Minutes before a planned outage" }), "While the grid is on, the house still runs from the grid; the battery only takes over when the power goes.")}</div></div></section>`);
-    sec.push(`<section><div class="sl">When the power goes</div><div class="band">
-      <div class="row tall"><div class="grow"><div>Ask whether to keep the battery’s AC on</div><div class="sub">Turning it off also turns off Home Assistant, which runs from the battery during an outage. From then on only the battery’s own app or buttons can turn it back on. Nobody answering at night or while away means AC goes off, as you set below.</div></div>${this._tog("ask_keep", d.ask_keep !== false, "Ask whether to keep AC on")}</div>
+    sec.push(`<section><div class="sl">When the power goes <span class="dz-tag">Danger zone</span></div><div class="band dz">
+      <div class="dz-warn">${DZ_ICON}<span>These decide what happens to Home Assistant when the power goes and nobody answers. During an outage it runs from the battery: AC off turns it off too, and only the battery’s own app or buttons can bring it back. Each change asks you to confirm first.</span></div>
+      <div class="row tall"><div class="grow"><div>Ask whether to keep the battery’s AC on</div><div class="sub">Off: nobody is asked; the answer below applies the moment the power goes.</div></div>${this._tog("ask_keep", d.ask_keep !== false, "Ask whether to keep AC on")}</div>
       <div class="form${d.ask_keep !== false ? "" : " dim"}">${this._field("Wait for an answer", this._num("keep_answer_min", d.keep_answer_min, { min: 1, max: 240, unit: "min", aria: "Wait for an answer, power out" }))}${
         this._field("If nobody answers", this._seg("keep_answer", d.keep_answer, "If nobody answers, power out"))}</div></div></section>`);
     sec.push(`<section><div class="sl">When a planned outage doesn’t come</div><div class="band"><div class="form">${
