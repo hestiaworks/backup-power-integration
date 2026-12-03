@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Literal
 
@@ -22,6 +22,7 @@ class GridInputs:
     grid_is_binary: bool
     voltage: float | None  # None = not picked or unavailable
     reference_state: str | None  # None = no reference device picked
+    silent_since: datetime | None = None  # the device stopped answering direct asks (quickcheck.py)
 
 
 @dataclass(frozen=True)
@@ -60,7 +61,13 @@ class GridDetector:
         self._min_voltage = min_voltage
         self._undetectable_s = undetectable_s
 
+    def device_says(self, inputs: GridInputs) -> GridState:
+        """What the device's state in Home Assistant alone says, without the direct asks."""
+        return self._raw_state(replace(inputs, silent_since=None))
+
     def _raw_state(self, inputs: GridInputs) -> GridState:
+        if inputs.silent_since is not None:
+            return "lost"
         if inputs.voltage is not None and inputs.voltage < self._min_voltage:
             return "lost"
         state = inputs.grid_state
@@ -102,7 +109,9 @@ class GridDetector:
         elif in_grace:
             new = "unknown"
         elif raw == "lost":
-            if (now - self._raw_since).total_seconds() >= self._debounce_s:
+            if inputs.silent_since is not None:
+                new = "lost"  # the unanswered asks were the wait: the device is gone since the first
+            elif (now - self._raw_since).total_seconds() >= self._debounce_s:
                 new = "lost"
             else:
                 new = self._state  # not lost yet: keep what we reported
@@ -111,7 +120,8 @@ class GridDetector:
 
         if new != self._state:
             self._state = new
-            self._since = missed_cut_since or now
+            quiet = inputs.silent_since if new == "lost" and not in_grace else None
+            self._since = missed_cut_since or quiet or now
 
         if self._state != "present":
             self.present_since = None

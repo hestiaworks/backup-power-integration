@@ -27,7 +27,9 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import Event, HomeAssistant, callback
-from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
+from homeassistant.helpers.event import (
+    async_call_later, async_track_state_change_event, async_track_time_interval,
+)
 from homeassistant.util import dt as dt_util
 
 from . import battery, energy
@@ -39,14 +41,16 @@ from .flow import (
 )
 from .grid import GridDetector, GridInputs, GridReading
 from .problems import _duration
+from .quickcheck import REPLY_WAIT, QuickCheck
 from .schedule import Address, FetchResult, ScheduleKeeper, VolynSource
 from .settings import validate_settings
 from .store import _DETAIL_ENTITIES, _DEVICE_ENTITIES, BackupPowerStore, HistoryStore
 from .view import (
     answer_log, ask_text, build_data, hm, iso, nobody_answered_off_log, question_kind, reachable,
-    result_text, runtime_min, state_of, switch_of, to_float,
+    result_text, runtime_min, state_of, switch_of, to_float, watts_of,
 )
 from .volyn import Window
+from .zigbee import ZigbeeLink
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -144,6 +148,10 @@ class BackupPowerCoordinator:
         self._test_q: Question | None = None  # the test question waiting for an answer
         self._test_targets: AskTargets | None = None
         self._test_send: asyncio.Task | None = None  # the test's ask, still going out
+        self.quick = QuickCheck()  # asking the grid device directly (quickcheck.py)
+        self.zigbee = ZigbeeLink(hass, self._heard)
+        self._reply_unsub: Callable[[], None] | None = None
+        self._device_down = False  # the grid device's own state read as no grid at the last pass
 
     # ---- settings → modules ---------------------------------------------------
 
@@ -229,6 +237,10 @@ class BackupPowerCoordinator:
         if self._refresh_unsub is not None:
             self._refresh_unsub()
             self._refresh_unsub = None
+        if self._reply_unsub is not None:
+            self._reply_unsub()
+            self._reply_unsub = None
+        self.zigbee.stop()
 
     async def async_stop(self) -> None:
         self._stopped = True
@@ -304,6 +316,39 @@ class BackupPowerCoordinator:
         self._request_run()
 
     @callback
+    def _heard(self, who: str) -> None:
+        found = self.quick.silent_since is not None
+        self.quick.heard(who)
+        if found and who == "grid":
+            self._request_run()  # the grid device answers again
+
+    @callback
+    def _reply_due(self, _now) -> None:
+        self._reply_unsub = None
+        self._request_run()
+
+    async def _ask_directly(self, now: datetime, inputs: GridInputs, ac: bool | None) -> None:
+        """The extra, faster check of quickcheck.py: only when both devices are Zigbee2MQTT ones."""
+        s = self.settings
+        if not await self.zigbee.resolve(s.get("grid_entity"), s.get("reference_entity")):
+            self.quick.reset()
+            return
+        down = self.detector.device_says(inputs) == "lost"
+        if self._device_down and not down:
+            self.quick.reset()  # back in Home Assistant: whatever it said before no longer holds
+        self._device_down = down
+        was = self.quick.silent_since
+        if self.quick.step(now, ac, watts_of(state_of(self.hass, s, "power_out_entity")), down):
+            await self.zigbee.ask()  # a failed send ends as a round nobody answered
+        if was is None and self.quick.silent_since is not None:
+            _LOGGER.info("Backup power: the grid device stopped answering at %s while the reference answers",
+                         self.quick.silent_since.isoformat())
+        due = self.quick.waiting
+        if due is not None and self._reply_unsub is None and not self._stopped:
+            self._reply_unsub = async_call_later(
+                self.hass, max(0.0, (due - now).total_seconds()) + 0.5, self._reply_due)
+
+    @callback
     def _tick(self, _now) -> None:
         self._expire_test(dt_util.utcnow())
         self._request_run()
@@ -374,7 +419,9 @@ class BackupPowerCoordinator:
                 return
             now = dt_util.utcnow()
             s = self.settings
-            self.reading = self.detector.update(now, self._grid_inputs())
+            inputs = self._grid_inputs()
+            await self._ask_directly(now, inputs, switch_of(self.hass, s, "ac_entity"))
+            self.reading = self.detector.update(now, replace(inputs, silent_since=self.quick.silent_since))
             if not s.get("grid_entity"):
                 self.reading = replace(self.reading, undetectable=False)  # nothing picked yet
             level = to_float(state_of(self.hass, s, "level_entity"))

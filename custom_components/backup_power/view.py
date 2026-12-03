@@ -68,6 +68,14 @@ def to_float(state) -> float | None:
     return value if math.isfinite(value) else None
 
 
+
+def watts_of(st) -> float | None:
+    """A power sensor's reading in W; kW read as watts."""
+    w = to_float(st)
+    if w is not None and str(st.attributes.get("unit_of_measurement") or "").lower() == "kw":
+        w *= 1000
+    return w
+
 def minutes_of(state) -> float | None:
     value = to_float(state)
     if value is None:
@@ -214,10 +222,7 @@ def problems(c: BackupPowerCoordinator, now: datetime, level: float | None, runt
     timeout = state_of(hass, s, "ac_timeout_entity")
     w = c.next_window(now)
     # Since when AC has been on with almost nothing drawn: the only time the battery's own timeout can fire.
-    out_state = state_of(hass, s, "power_out_entity")
-    load = to_float(out_state)
-    if load is not None and str(out_state.attributes.get("unit_of_measurement") or "").lower() == "kw":
-        load *= 1000
+    load = watts_of(state_of(hass, s, "power_out_entity"))
     if switch_of(hass, s, "ac_entity") and load is not None and load < AC_IDLE_BELOW_W:
         c.ac_idle_since = c.ac_idle_since or now
     else:

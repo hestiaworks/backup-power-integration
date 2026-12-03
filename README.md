@@ -106,8 +106,17 @@ The grid is declared lost when the grid device has been unavailable for the
 Zigbee2MQTT availability timeout (set in Zigbee2MQTT, for a mains-powered device
 it is typically 10 minutes by default; lower it for the grid device if you want
 a faster answer) plus a further 30 seconds of debounce. A voltage sensor reports
-faster than a plug going quiet. Power is considered back after the grid has been
-steady for 5 minutes.
+faster than a plug going quiet.
+
+When the grid plug and the reference are both Zigbee2MQTT devices, there is a
+faster check on top, with nothing to set up: while the battery's AC is on,
+Backup power asks both of them for their state through Zigbee2MQTT every
+30 seconds, and again at once while the battery gives more than 30 W. If the
+grid plug doesn't answer twice in a row and the reference does, the grid is
+lost from the first unanswered ask, usually within half a minute of the cut.
+If neither answers, the Zigbee network is down and the check counts for
+nothing. The usual detection keeps working as above either way. Power is
+considered back after the grid has been steady for 5 minutes.
 
 ## Settings switches
 

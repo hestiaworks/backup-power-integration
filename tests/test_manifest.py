@@ -14,7 +14,7 @@ def _manifest() -> dict:
 def test_manifest_domain_and_version():
     manifest = _manifest()
     assert manifest["domain"] == "backup_power"
-    assert manifest["version"] == "0.2.2"
+    assert manifest["version"] == "0.2.3"
     assert manifest["config_flow"] is True
     assert manifest["integration_type"] == "service"
     assert manifest["iot_class"] == "cloud_polling"
@@ -23,7 +23,7 @@ def test_manifest_domain_and_version():
 def test_manifest_dependencies():
     manifest = _manifest()
     assert manifest["dependencies"] == ["frontend", "http"]
-    assert manifest["after_dependencies"] == ["recorder", "logbook", "mobile_app", "persistent_notification"]
+    assert manifest["after_dependencies"] == ["recorder", "logbook", "mobile_app", "persistent_notification", "mqtt"]
 
 
 def test_hacs_json():
