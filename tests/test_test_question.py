@@ -237,6 +237,7 @@ async def test_the_test_question_goes_to_panels_with_buttons(hass, hass_storage,
     d = panel[-1].data
     assert d["tag"] == f"backup_power_{qid}" and qid.startswith("test-") and "device_id" not in d
     assert d["message"] == MESSAGE and [a["action"] for a in d["actions"]] == ["KEEP", "OFF"]
+    assert d["countdown"]["label"] == "Answer within"  # nothing is switched, whatever the default says
     assert (await ask(client, 2, "test_question/cancel"))["success"]
     assert clear[-1].data == {"tag": f"backup_power_{qid}", "result": "Test question cancelled"}
     assert sw.calls == []

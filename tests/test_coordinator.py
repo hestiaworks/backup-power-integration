@@ -1288,3 +1288,60 @@ async def test_an_idle_battery_reporting_zero_time_left_is_not_empty(hass, hass_
     hass.states.async_set("sensor.battery_out", "512", {"unit_of_measurement": "W"})
     await advance(hass, freezer, 60)
     assert c.data["battery"]["runtime_min"] == pytest.approx(95 / 100 * 2048 / 512 * 60)
+
+
+def _panel_house(hass):
+    from .test_asking import add_panels
+
+    panel = async_mock_service(hass, "nspanel_companion", "notify")
+    clear = async_mock_service(hass, "nspanel_companion", "clear_notification")
+    (device,) = add_panels(hass, "kitchen")
+    return panel, clear, device
+
+
+def _press_panel(hass, tag, action):
+    hass.bus.async_fire("nspanel_companion_notification_action",
+                        {"tag": tag, "action": action, "panel_name": "Kitchen panel"})
+
+
+async def test_a_failed_off_answered_on_a_panel_is_told_to_the_panels(hass, hass_storage, at_t0, notify):
+    freezer = at_t0
+    panel, clear, device = _panel_house(hass)
+    storage(hass_storage, {"ask_panels": True})
+    sw = Switches(hass)
+    sw.failing.add(AC)
+    house(hass, ac="on")
+    entry, c = await start(hass, freezer)
+    await advance(hass, freezer, 150)
+    hass.states.async_set(GRID, "unavailable")
+    await advance(hass, freezer, 45)
+    q = c.data["question"]
+    _press_panel(hass, f"backup_power_{q['id']}", "OFF")
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert c.data["battery"]["ac_on"] is True
+    d = panel[-1].data
+    assert d["message"] == "Couldn’t turn AC off" and d["importance"] == "normal"
+    assert "tag" not in d and d["device_id"] == [device]
+
+
+async def test_a_panel_off_is_one_command_and_a_later_phone_keep_is_ignored(hass, hass_storage, at_t0, notify):
+    freezer = at_t0
+    panel, clear, device = _panel_house(hass)
+    storage(hass_storage, {"ask_panels": True})
+    sw = Switches(hass)
+    house(hass, ac="on")
+    entry, c = await start(hass, freezer)
+    await advance(hass, freezer, 150)
+    hass.states.async_set(GRID, "unavailable")
+    await advance(hass, freezer, 45)
+    q = c.data["question"]
+    assert q["kind"] == "keep"
+    _press_panel(hass, f"backup_power_{q['id']}", "OFF")
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert sw.calls.count(("turn_off", AC)) == 1
+    hass.bus.async_fire("mobile_app_notification_action",
+                        {"action": f"BACKUP_POWER_KEEP_{q['id']}", "sourceDeviceName": "Alex’s iPhone"})
+    await hass.async_block_till_done(wait_background_tasks=True)
+    await advance(hass, freezer, 60)
+    assert sw.calls.count(("turn_off", AC)) == 1 and ("turn_on", AC) not in sw.calls
+    assert c.data["battery"]["ac_on"] is False

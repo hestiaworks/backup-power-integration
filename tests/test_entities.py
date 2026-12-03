@@ -136,7 +136,7 @@ async def test_state_attributes_for_panels(hass, hass_storage, at_t0, notify):
     await advance(hass, freezer, 150)
     attrs = hass.states.get("sensor.backup_power_state").attributes
     assert attrs["grid"] == "present" and attrs["off_since"] is None and attrs["planned_window"] is None
-    assert attrs["actual_today"] == [] and attrs["charging"] is False and attrs["power_out_w"] == 310
+    assert attrs["actual_today"] == [] and attrs["charging"] is False and attrs["power_out_w"] == 300
     assert attrs["battery_level"] == 80 and attrs["ac_on"] is False and attrs["problems"] == len(c.data["problems"])
     # a cut that began yesterday and ended today, and one that ended long ago: only the first overlaps today
     day = dt_util.start_of_local_day(T0)
@@ -170,15 +170,18 @@ async def test_panel_attributes_are_coarse_and_unrecorded(hass, hass_storage, at
     hass.states.async_set("sensor.power_out", "312.4")
     entry, c = await start(hass, at_t0)
     sensor = hass.data["entity_components"]["sensor"].get_entity("sensor.backup_power_state")
-    assert sensor.extra_state_attributes["power_out_w"] == 310
+    assert sensor.extra_state_attributes["power_out_w"] == 300
     assert "grid" not in sensor._unrecorded_attributes and "question_id" not in sensor._unrecorded_attributes
     assert {"power_out_w", "actual_today", "planned_window", "off_since", "battery_level", "runtime_min",
             "ac_on", "charging", "problems"} == set(sensor._unrecorded_attributes)
-    for raw, want in ((0, 0), (4, 0), (5, 0), (306, 310)):
+    for raw, want in ((0, 0), (24, 0), (26, 50), (306, 300), (324, 300), (326, 350)):
         c.data["battery"]["power_out"] = raw
         assert sensor.extra_state_attributes["power_out_w"] == want
     c.data["battery"]["power_out"] = None
     assert sensor.extra_state_attributes["power_out_w"] is None
+    for raw, want in ((None, None), (0, False), (10, False), (10.5, True), (120, True)):
+        c.data["battery"]["power_in"] = raw
+        assert sensor.extra_state_attributes["charging"] is want
     for raw, want in ((None, None), (122.0, 120), (123, 125), (2, 0), (47.6, 50)):
         c.data["battery"]["runtime_min"] = raw
         assert sensor.extra_state_attributes["runtime_min"] == want

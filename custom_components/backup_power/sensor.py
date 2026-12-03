@@ -8,6 +8,7 @@ from homeassistant.util import dt as dt_util
 from .const import DOMAIN
 from .entity import BackupPowerEntity
 from .flow import State
+from .problems import NOT_CHARGING_BELOW_W
 
 
 async def async_setup_entry(hass, entry, add) -> None:
@@ -45,9 +46,9 @@ class StateSensor(BackupPowerEntity, SensorEntity):
         attrs: dict = {
             "grid": grid.get("state") or "unknown", "off_since": grid.get("outage_since"),
             "planned_window": self.data.get("planned_window"), "battery_level": battery.get("level"),
-            "charging": None if power_in is None else power_in > 0,
+            "charging": None if power_in is None else power_in > NOT_CHARGING_BELOW_W,
             "runtime_min": None if runtime is None else 5 * round(runtime / 5), "problems": len(self.data.get("problems") or []),
-            "ac_on": battery.get("ac_on"), "power_out_w": None if power_out is None else 10 * round(power_out / 10),
+            "ac_on": battery.get("ac_on"), "power_out_w": None if power_out is None else 50 * round(power_out / 50),
             "actual_today": self.data.get("actual_today") or [],
         }
         q = self.data.get("question")

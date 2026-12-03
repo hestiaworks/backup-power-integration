@@ -533,7 +533,11 @@ class BackupPowerCoordinator:
             ex["nobody_answered_held"] = ex.pop("last_nobody_answered", None)
             ex.pop("last_nobody_answered_id", None)
         keep_action = failed_on is False and q.kind == "keep"  # stop the retry without cutting HA's power
-        await self.asker.close(q, result_text(a, failed_on), self._targets(), keep_action=keep_action)
+        text, targets = result_text(a, failed_on), self._targets()
+        await self.asker.close(q, text, targets, keep_action=keep_action)
+        if failed_on is not None:
+            # an off answered on a panel already cleared it there, so the failure goes out as a notice
+            await self.asker.panel_notice(text, targets)
 
     async def _switch_ac(self, now: datetime, a: AcOn | AcOff) -> bool:
         on = isinstance(a, AcOn)
@@ -776,7 +780,8 @@ class BackupPowerCoordinator:
             self._test_q, self._test_targets = q, targets
             self._set_test(status="waiting", sent_at=iso(now))
         send = self._test_send = asyncio.ensure_future(
-            self.asker.ask(q, TEST_TITLE, TEST_MESSAGE, targets, notification_id=TEST_NOTIFICATION))
+            self.asker.ask(q, TEST_TITLE, TEST_MESSAGE, targets, notification_id=TEST_NOTIFICATION,
+                           countdown_label="Answer within"))  # nothing is switched, whatever the default
         try:
             await asyncio.shield(send)
         finally:
@@ -791,10 +796,10 @@ class BackupPowerCoordinator:
         `send` and `targets` are the test's own, captured by the caller: a newer test may replace them.
         The wait is bounded by `_call`'s 20 s timeout per target.
         """
-        send = send or self._test_send
+        send = send if send is not None else self._test_send
         if send is not None and not send.done():
             await asyncio.wait([send])
-        await self.asker.close(q, text, targets or self._test_targets, notification_id=TEST_NOTIFICATION)
+        await self.asker.close(q, text, targets if targets is not None else self._test_targets, notification_id=TEST_NOTIFICATION)
 
     async def _test_answer(self, question_id: str, answer: str, by: str) -> bool:
         q = self._test_q

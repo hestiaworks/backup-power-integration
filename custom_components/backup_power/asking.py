@@ -61,10 +61,10 @@ def _panel_actions(q: Question) -> list[dict[str, str]]:
             {"action": "OFF", "title": "Turn off", "style": "destructive"}]
 
 
-def _countdown(q: Question) -> dict[str, str]:
+def _countdown(q: Question, label: str | None = None) -> dict[str, str]:
     """To the deadline, in local time with its offset; the label says what no answer does, as the page does."""
     until = dt_util.as_local(q.deadline).replace(microsecond=0).isoformat()
-    return {"until": until, "label": "AC turns off in" if q.default == "off" else "Answer within"}
+    return {"until": until, "label": label or ("AC turns off in" if q.default == "off" else "Answer within")}
 
 
 def panel_devices(hass: HomeAssistant) -> list[dr.DeviceEntry]:
@@ -167,11 +167,12 @@ class Asker:
             {"title": title, "message": message, "importance": importance, "device_id": devices},
         )
 
-    async def _panels_ask(self, q: Question, title: str, message: str, only: list[str] | None) -> None:
+    async def _panels_ask(self, q: Question, title: str, message: str, only: list[str] | None,
+                          countdown_label: str | None = None) -> None:
         """The question with its buttons and a countdown; no target is every panel."""
         data: dict[str, Any] = {
             "title": title, "message": message, "importance": "important", "tag": _tag(q),
-            "actions": _panel_actions(q), "countdown": _countdown(q),
+            "actions": _panel_actions(q), "countdown": _countdown(q, countdown_label),
         }
         if only is not None:
             devices = [d for d in self._panel_devices() if d in only]
@@ -182,7 +183,7 @@ class Asker:
 
     async def ask(
         self, q: Question, title: str, message: str, targets: AskTargets,
-        notification_id: str = QUESTION_NOTIFICATION,
+        notification_id: str = QUESTION_NOTIFICATION, countdown_label: str | None = None,
     ) -> None:
         self._phones = list(targets.phones)
         data: dict[str, Any] = {
@@ -214,7 +215,7 @@ class Asker:
             )
         if targets.panels:
             if self._panels_new():
-                await self._panels_ask(q, title, message, targets.panel_devices)
+                await self._panels_ask(q, title, message, targets.panel_devices, countdown_label)
             else:
                 await self._panels_send(message + PANEL_HINT, "important", title, targets.panel_devices)
 
