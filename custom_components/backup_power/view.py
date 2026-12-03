@@ -36,7 +36,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from .flow import CloseQuestion, Question
-from .problems import ProblemContext, evaluate
+from .problems import AC_IDLE_BELOW_W, ProblemContext, evaluate
 from .volyn import Window
 
 if TYPE_CHECKING:
@@ -213,6 +213,12 @@ def problems(c: BackupPowerCoordinator, now: datetime, level: float | None, runt
     good = c.keeper.last_good()
     timeout = state_of(hass, s, "ac_timeout_entity")
     w = c.next_window(now)
+    # Since when AC has been on with almost nothing drawn: the only time the battery's own timeout can fire.
+    load = to_float(state_of(hass, s, "power_out_entity"))
+    if switch_of(hass, s, "ac_entity") and load is not None and load < AC_IDLE_BELOW_W:
+        c.ac_idle_since = c.ac_idle_since or now
+    else:
+        c.ac_idle_since = None
     ctx = ProblemContext(
         now=local(now), grid=c.reading,
         next_window=None if w is None else Window(local(w.start), local(w.end), w.queues),
@@ -226,7 +232,8 @@ def problems(c: BackupPowerCoordinator, now: datetime, level: float | None, runt
         outlet_on_since=local(charger.last_changed) if outlet_on else None,
         power_in=to_float(state_of(hass, s, "power_in_entity")),
         outlet_power_on_behavior=power_on_behavior(hass, s),
-        load_w=to_float(state_of(hass, s, "power_out_entity")),
+        load_w=load, load_known=bool(s.get("power_out_entity")), ac_idle_since=local(c.ac_idle_since),
+        on_with_grid_max_min=s["lead_min"] + s["off_wait_min"] + s["off_answer_min"],
         charging_until=local(now + timedelta(minutes=ttf)) if ttf else None,
         answer_timeout_min=s["keep_answer_min"],
         power_back_at=local(outages[-1]["ended"]) if outages else None,

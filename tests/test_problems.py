@@ -202,3 +202,44 @@ def test_nobody_answered_clauses_omitted_when_unknown():
         "At 09:00 the question went unanswered, so AC turned off and Home Assistant "
         "went off with it. Clears itself after a day."
     )
+
+
+# The battery's timeout fires only on a quiet output ("no loads connected").
+QUIET = dict(ac_timeout="1 hr", load_known=True, on_with_grid_max_min=50)
+
+
+def test_timeout_lengths_as_the_battery_writes_them():
+    from custom_components.backup_power.problems import timeout_minutes
+    assert [timeout_minutes(v) for v in ("30", "30 min", "1 hr", "2hour", "24 hr", "Standby")] == [30, 30, 60, 120, 1440, None]
+
+
+def test_a_house_that_draws_power_gets_no_warning():
+    # AC on at 150–200 W: the idle stretch never starts.
+    assert "ac_timeout_on" not in by_key(ctx(**QUIET, ac_idle_since=None))
+    assert "ac_timeout_on" not in by_key(ctx(**QUIET, grid=grid("lost"), ac_idle_since=None))
+
+
+def test_a_quiet_line_in_an_outage_warns_after_five_minutes():
+    assert "ac_timeout_on" not in by_key(ctx(**QUIET, grid=grid("lost"), ac_idle_since=NOW - timedelta(minutes=4)))
+    p = by_key(ctx(**QUIET, grid=grid("lost"), ac_idle_since=NOW - timedelta(minutes=5)))["ac_timeout_on"]
+    assert p.title == "Battery may turn AC off by itself"
+    assert "since 12:55" not in p.detail and "after 1 hr with nothing drawn — during this outage" in p.detail
+    assert p.since == NOW - timedelta(minutes=5)
+
+
+def test_with_the_grid_there_only_a_timeout_shorter_than_ac_is_on_matters():
+    quiet = NOW - timedelta(minutes=10)
+    assert "ac_timeout_on" not in by_key(ctx(**QUIET, ac_idle_since=quiet))                     # 60 ≥ 50 min
+    assert "ac_timeout_on" in by_key(ctx(**{**QUIET, "ac_timeout": "30 min"}, ac_idle_since=quiet))
+    assert "ac_timeout_on" in by_key(ctx(**{**QUIET, "ac_timeout": "Standby"}, ac_idle_since=quiet))  # no length: assume it can
+
+
+def test_never_is_never_a_warning_even_on_a_quiet_line():
+    assert "ac_timeout_on" not in by_key(ctx(**{**QUIET, "ac_timeout": "Never"}, grid=grid("lost"),
+                                             ac_idle_since=NOW - timedelta(hours=1)))
+
+
+def test_without_the_output_power_it_warns_as_before_and_says_what_to_pick():
+    p = by_key(ctx(ac_timeout="30"))["ac_timeout_on"]
+    assert p.title == "Battery’s own AC timeout is on (30 min)"
+    assert "pick the AC output power in Settings › Devices" in p.detail

@@ -117,6 +117,7 @@ class BackupPowerCoordinator:
         self.data: dict[str, Any] = {}
         self.booted = False
         self.problem_since: dict[str, datetime] = {}
+        self.ac_idle_since: datetime | None = None  # AC on with almost nothing drawn, since
         self.unreachable_since: datetime | None = None
         self.battery_last_seen: datetime | None = None
         self.ha_off_gap_min: int | None = None

@@ -1349,3 +1349,25 @@ async def test_a_panel_off_is_one_command_and_a_later_phone_keep_is_ignored(hass
     await advance(hass, freezer, 60)
     assert sw.calls.count(("turn_off", AC)) == 1 and ("turn_on", AC) not in sw.calls
     assert c.data["battery"]["ac_on"] is False
+
+
+async def test_the_ac_timeout_warning_follows_what_the_output_draws(hass, hass_storage, at_t0, notify):
+    freezer = at_t0
+    storage(hass_storage, {"power_out_entity": "sensor.battery_out", "ac_timeout_entity": "select.battery_timeout"})
+    Switches(hass)
+    house(hass, grid="unavailable", ac="on", level=78)
+    hass.states.async_set("select.battery_timeout", "1 hr")
+    hass.states.async_set("sensor.battery_out", "180", {"unit_of_measurement": "W"})
+    entry, c = await start(hass, freezer)
+    await advance(hass, freezer, 600)
+    keys = lambda: {p["key"] for p in c.data["problems"]}  # noqa: E731
+    assert c.data["state"] == "on_battery" and c.ac_idle_since is None
+    assert "ac_timeout_on" not in keys()       # the house draws 180 W: the timeout cannot fire
+    hass.states.async_set("sensor.battery_out", "0", {"unit_of_measurement": "W"})
+    await advance(hass, freezer, 240)
+    assert c.ac_idle_since is not None and "ac_timeout_on" not in keys()   # quiet, but not for 5 min yet
+    await advance(hass, freezer, 90)
+    assert "ac_timeout_on" in keys()           # quiet in an outage: it could
+    hass.states.async_set("sensor.battery_out", "150", {"unit_of_measurement": "W"})
+    await advance(hass, freezer, 30)
+    assert c.ac_idle_since is None and "ac_timeout_on" not in keys()

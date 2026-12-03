@@ -2678,7 +2678,10 @@ class BackupPowerPage extends HTMLElement {
     if (s.ac_timeout_entity) {
       const t = b.ac_timeout, n = Number(t), on = (d.problems || []).some((p) => p.key === "ac_timeout_on");
       cell("Battery’s AC timeout", t == null || ["unavailable", "unknown"].includes(t) ? "—" : Number.isFinite(n) ? String(n) : String(t), Number.isFinite(n) ? "min" : "",
-        on ? "Can turn AC off by itself · see Problems" : "Never turns AC off by itself", on);
+        on ? "Can turn AC off by itself · see Problems"
+          : t == null || ["unavailable", "unknown"].includes(t) ? "Not reporting"
+            : ["never", "0", "off"].includes(String(t).trim().toLowerCase()) ? "Never turns AC off by itself"
+              : "Only when nothing is drawn from AC · not a risk now", on);
     }
     if (s.connection_entity || s.ac_entity) {
       cell("Connection", b.reachable ? "Online" : "Offline", "", b.last_seen ? `Last update ${this._hm(T(b.last_seen))} · about every minute` : b.reachable ? "" : `Not reachable since ${this._hm(T(b.unreachable_since))}`);
