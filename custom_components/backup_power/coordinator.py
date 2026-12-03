@@ -757,7 +757,7 @@ class BackupPowerCoordinator:
 
     def _set_test(self, **change: Any) -> None:
         """A new status replaces the test's state (waiting, idle) or adds to it (answered, expired)."""
-        base = _test_idle() if change.get("status") in ("idle", "waiting") else self.test
+        base = _test_idle() if change.get("status") in ("idle", "waiting") else {**self.test, "question_id": None, "deadline": None}
         self.test = {**base, **change}
         if self.data:
             self.data = {**self.data, "test": dict(self.test)}
@@ -770,6 +770,8 @@ class BackupPowerCoordinator:
                 raise TestRefused("stopped", "Backup power is stopping.")
             if self.flow.question is not None:
                 raise TestRefused("question_open", "A real question is open — answer that first.")
+            if self.flow.retrying:
+                raise TestRefused("off_retrying", "AC is being turned off after a failed try — wait for that to finish.")
             if self._test_q is not None:
                 raise TestRefused("test_waiting", "A test question is already waiting for an answer.")
             targets = self._targets()

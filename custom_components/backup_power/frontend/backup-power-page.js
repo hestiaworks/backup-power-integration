@@ -2456,19 +2456,6 @@ class BackupPowerPage extends HTMLElement {
         <div class="qbtns"><button class="btn primary" data-act="answer" data-v="${yes[1]}|${esc(q.id)}"${busy}>${yes[0]}</button><button class="btn" data-act="answer" data-v="${no[1]}|${esc(q.id)}"${busy}>${no[0]}</button>${
           where.length ? `<span class="small">Also asked on ${esc(andList(where))}</span>` : ""}</div></div></section>`;
     }
-    // A waiting test question takes the same spot, so opening the page from its notification shows it.
-    const t = d.test;
-    if (t?.status === "waiting" && t.question_id && t.deadline) {
-      const total = Math.max(1, T(t.deadline) - T(t.sent_at));
-      const left = Math.max(0, Math.round(T(t.deadline) - now));
-      const where = this._askedOn();
-      return `<section><div class="askq idle" role="alertdialog" aria-label="Test question">
-        <div class="qhead"><div class="qtitle"><span class="status waiting">Test</span> Power is out. Keep the battery’s AC on?</div><div class="clock"><span class="small">Answer within</span><b aria-live="polite">${Math.floor(left / 60)}:${pad2(left % 60)}</b></div></div>
-        <div class="qbar"><div style="width:${((left / total) * 100).toFixed(1)}%"></div></div>
-        <div class="small" style="color:var(--ink)">A test question, sent at ${esc(this._hm(T(t.sent_at)))} from Settings › Who is asked. Either answer closes it everywhere; nothing is switched.</div>
-        <div class="qbtns"><button class="btn primary" data-act="answer" data-v="keep|${esc(t.question_id)}"${busy}>Keep on</button><button class="btn" data-act="answer" data-v="off|${esc(t.question_id)}"${busy}>Turn off</button>${
-          where.length ? `<span class="small">Also asked on ${esc(andList(where))}</span>` : ""}</div></div></section>`;
-    }
     const b = d.battery || {};
     if (b.off_retrying) {
       // A turn-off that the battery didn't carry out is tried again; Keep AC on stops trying.
@@ -2489,6 +2476,20 @@ class BackupPowerPage extends HTMLElement {
       const text = kept ? `You kept AC on · ${where}, ${this._hm(T(a.at))}. The battery runs the house until the grid is back.`
         : `You turned AC off · ${where}, ${this._hm(T(a.at))}. It turns on again if the power goes.`;
       return `<section><div class="answered" role="status"><span class="grow">${esc(text)}</span><span class="status online">Answered</span></div></section>`;
+    }
+    // A waiting test question takes the same spot, so opening the page from its notification shows it;
+    // anything real above (a question, a failing turn-off, an answer) keeps the spot first.
+    const t = d.test;
+    if (t?.status === "waiting" && t.question_id && t.deadline) {
+      const total = Math.max(1, T(t.deadline) - T(t.sent_at));
+      const left = Math.max(0, Math.round(T(t.deadline) - now));
+      const where = this._askedOn(), late = left === 0 ? " disabled" : busy;
+      return `<section><div class="askq idle" role="alertdialog" aria-label="Test: Power is out. Keep the battery’s AC on?">
+        <div class="qhead"><div class="qtitle"><span class="status waiting">Test</span> Power is out. Keep the battery’s AC on?</div><div class="clock"><span class="small">Answer within</span><b aria-live="polite">${Math.floor(left / 60)}:${pad2(left % 60)}</b></div></div>
+        <div class="qbar"><div style="width:${((left / total) * 100).toFixed(1)}%"></div></div>
+        <div class="small" style="color:var(--ink)">A test question, sent at ${esc(this._hm(T(t.sent_at)))} from Settings › Who is asked. Either answer closes it everywhere; nothing is switched.</div>
+        <div class="qbtns"><button class="btn primary" data-act="answer" data-v="keep|${esc(t.question_id)}"${late}>Keep on</button><button class="btn" data-act="answer" data-v="off|${esc(t.question_id)}"${late}>Turn off</button>${
+          where.length ? `<span class="small">Also asked on ${esc(andList(where))}</span>` : ""}</div></div></section>`;
     }
     return "";
   }

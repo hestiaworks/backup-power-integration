@@ -282,3 +282,27 @@ async def test_a_panel_answers_only_the_open_question(hass, hass_storage, at_t0,
     press_panel(hass, f"backup_power_{q['id']}", "OFF", name="Hall panel")  # the question is closed
     await hass.async_block_till_done(wait_background_tasks=True)
     assert c.data["state"] == state and c.data["log"] == log and len(clear) == clears
+
+
+async def test_the_page_gets_the_test_id_and_deadline_while_it_waits(hass, hass_storage, at_t0, notify, hass_ws_client):
+    sw, c = await ready(hass, hass_storage, at_t0, ac="on")
+    await c.send_test()
+    t = c.data["test"]
+    assert t["question_id"] == qid_of(notify) and t["deadline"]
+    # The Now page answers it the way it answers a real question.
+    res = await ask(await hass_ws_client(hass), 1, "answer", question_id=t["question_id"], answer="keep")
+    assert res["success"]
+    await hass.async_block_till_done(wait_background_tasks=True)
+    t = c.data["test"]
+    assert t["status"] == "answered" and t["answer"] == "keep"
+    assert t["question_id"] is None and t["deadline"] is None
+    assert sw.calls == []
+
+
+async def test_refused_while_a_turn_off_is_being_retried(hass, hass_storage, at_t0, notify, hass_ws_client, monkeypatch):
+    sw, c = await ready(hass, hass_storage, at_t0)
+    monkeypatch.setattr(type(c.flow), "retrying", property(lambda self: True))
+    calls = len(notify)
+    res = await ask(await hass_ws_client(hass), 1, "test_question")
+    assert not res["success"] and res["error"]["code"] == "off_retrying"
+    assert len(notify) == calls and c.data["test"]["status"] == "idle"
