@@ -37,7 +37,7 @@ from .asking import CLOSE_TITLE, TEST_NOTIFICATION, AskTargets, Asker, panel_dev
 from .charging import ChargeSettings, Charging
 from .drawing import Knowledge, gather, idle
 from .flow import (
-    AcOff, AcOn, Ask, CloseQuestion, FireEvent, Flow, FlowSettings, NotAsked, Notice, Question,
+    AcAlreadyOff, AcOff, AcOn, Ask, CloseQuestion, FireEvent, Flow, FlowSettings, NotAsked, Notice, Question,
     RecordOutage, StopRetry, WriteNote,
 )
 from .grid import GridDetector, GridInputs, GridReading
@@ -335,8 +335,8 @@ class BackupPowerCoordinator:
         else:
             why = "By its app, its own AC timeout or by hand — or its cloud reporting late"
             w = self.flow.armed_window
-            if w is not None and self.flow.state.value in ("armed", "waiting_for_cut"):
-                why += f" · left off for the {hm(w[0])}–{hm(w[1])} outage"
+            if w is not None and self.flow.state.value in ("armed", "waiting_for_cut", "asking_off"):
+                why += f" · still waiting for the {hm(w[0])}–{hm(w[1])} outage; not switched back on"
         self._spawn(self._log(now, f"Battery AC turned {'on' if on else 'off'} — not by Backup power", why, "Battery"))
 
     @callback
@@ -570,6 +570,10 @@ class BackupPowerCoordinator:
                     await self._log(now, f"{a.event_type} fired", why, "Event")
                 elif isinstance(a, Notice):
                     await self._notice(a)
+                elif isinstance(a, AcAlreadyOff):
+                    what = "the planned outage" if a.start is None else f"the {hm(a.start)}–{hm(a.end)} outage"
+                    await self._log(now, "Nothing to ask — AC is already off",
+                                    f"It read off since it was turned on for {what}", "Schedule")
             except Exception:  # noqa: BLE001 - one failing action must not drop a later AcOff
                 _LOGGER.exception("Backup power: action %s failed", a)
         if pending is not None:

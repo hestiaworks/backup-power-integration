@@ -1,7 +1,7 @@
 """Names and defaults for Backup power."""
 
 DOMAIN = "backup_power"
-VERSION = "0.4.1"
+VERSION = "0.4.2"
 
 # The sidebar page.
 PAGE_COMPONENT = "backup-power-page"

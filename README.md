@@ -153,7 +153,11 @@ Now shows today's log, History the log of the picked period, a heading per
 day. "What mattered" (the default) leaves out schedule reads and fired events;
 "Everything" shows them. AC switched by anything else (the battery's app, its
 own AC timeout, by hand, or its cloud reporting late) is logged as "not by
-Backup power". Four or more of the same thing in a row fold into one
+Backup power". When AC reads off while a planned outage is being waited
+for, Backup power never switches it back on, but it keeps waiting for the
+outage: the battery's cloud can report AC wrongly for half an hour. If AC still
+reads off when "Turn AC off?" would be asked, there is nothing to ask and the
+outage is closed quietly. Four or more of the same thing in a row fold into one
 line with Show each. Now shows at most 10 lines; "Whole day in History" opens
 the rest.
 

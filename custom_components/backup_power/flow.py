@@ -152,7 +152,14 @@ class Notice:
     data: dict = field(hash=False)
 
 
-Action = Union[AcOn, AcOff, Ask, CloseQuestion, NotAsked, StopRetry, WriteNote, RecordOutage, FireEvent, Notice]
+@dataclass(frozen=True)
+class AcAlreadyOff:
+    """A planned window closed without asking: AC read off since it was turned on (window start, end)."""
+    start: datetime | None
+    end: datetime | None
+
+
+Action = Union[AcOn, AcOff, Ask, CloseQuestion, NotAsked, StopRetry, WriteNote, RecordOutage, FireEvent, Notice, AcAlreadyOff]
 
 WindowKey = tuple[str, str]  # (start, end) isoformat
 
@@ -511,15 +518,29 @@ class Flow:
             self._seen_on = True
         if st is State.STANDBY:
             return acts + self._arm(now, ac_on, windows)
-        if st in (State.ARMED, State.WAITING_FOR_CUT, State.ASKING_OFF):
-            if ac_on is False and self._seen_on:
-                # the owner switched AC off: respected for this window
-                if self.question is not None:
-                    acts.append(CloseQuestion(self.question.id, "cancelled", None))
-                    self.question = None
-                self._window_done()
+        if st in (State.ARMED, State.WAITING_FOR_CUT, State.ASKING_OFF) and ac_on is False and self._seen_on:
+            # AC reads off after it was on: by hand, the battery's own timeout, or its cloud reporting
+            # late (3 Dec: wrong for 35 min). Never switched back on, but the outage is still waited
+            # for; while it reads off there is nothing to ask, and once the "turn AC off?" moment
+            # comes (or the window ends, or it is taken off the schedule) the window closes quietly.
+            start, end = self._armed_times()
+            if self.question is not None:
+                acts.append(CloseQuestion(self.question.id, "cancelled", None))
+                self.question = None
+            listed = not self.settings.use_schedule or any(w.start.isoformat() == self._armed[0] for w in windows) \
+                if self._armed is not None else True
+            ask_at = None if start is None else start + timedelta(minutes=self.settings.no_cut_wait_min)
+            if not listed or (ask_at is not None and now >= ask_at) or (end is not None and now >= end):
+                if listed:
+                    self._window_done()
+                else:
+                    self._armed = None  # put back on the schedule later, it is armed again
                 self._go(State.STANDBY, now)
-                return acts
+                return acts + [AcAlreadyOff(start, end)]
+            waiting = start is None or now >= start
+            if st is State.ASKING_OFF or (st is State.ARMED and waiting):
+                self._go(State.WAITING_FOR_CUT if waiting else State.ARMED, now)
+            return acts
         if self.settings.use_schedule and self._armed is not None:
             listed = any(w.start.isoformat() == self._armed[0] for w in windows)
             q = self.question

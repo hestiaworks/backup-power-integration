@@ -88,3 +88,27 @@ async def test_stale_input_power_does_not_say_not_charging(hass, hass_storage, a
     hass.states.async_set("sensor.battery_in", "0", {"unit_of_measurement": "W"}, force_update=True)
     await advance(hass, freezer, 15)
     assert problem(c, "charger_not_charging") is not None  # a fresh 0 W is a real warning
+
+
+async def test_a_wrong_off_from_the_cloud_does_not_drop_the_outage(hass, hass_storage, at_t0, notify):
+    """17:50 AC on; 17:52 the cloud says off (wrong for 35 min); 18:27 it says on again."""
+    freezer = at_t0
+    w = Window(T0 + timedelta(minutes=30), T0 + timedelta(hours=2), frozenset({"2.2"}))
+    storage(hass_storage, ADDRESS)
+    sw = Switches(hass)
+    house(hass)
+    _, c = await start(hass, freezer, fetched([w]))
+    await advance(hass, freezer, 150)
+    await advance(hass, freezer, 18 * 60)  # 10 min before: AC on
+    assert sw.calls == [("turn_on", AC)]
+    await advance(hass, freezer, 150)
+    hass.states.async_set(AC, "off")  # the cloud, wrongly
+    await advance(hass, freezer, 30)
+    assert c.data["state"] == "armed"
+    text, why = texts(c)[-1]
+    assert text == "Battery AC turned off — not by Backup power" and "still waiting for the" in why
+    await advance(hass, freezer, 30 * 60)
+    assert sw.calls == [("turn_on", AC)]  # never switched back on
+    hass.states.async_set(AC, "on")  # the cloud catches up
+    await advance(hass, freezer, 15 * 60)
+    assert c.data["question"] is not None and c.data["question"]["kind"] == "off"  # start + 30 min, as usual

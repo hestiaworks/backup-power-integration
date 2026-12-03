@@ -6,6 +6,7 @@ from custom_components.backup_power.const import EVENT_OUTAGE_STARTED, EVENT_RES
 from custom_components.backup_power.flow import (
     AcOff,
     AcOn,
+    AcAlreadyOff,
     Ask,
     CloseQuestion,
     FireEvent,
@@ -87,16 +88,45 @@ def test_use_schedule_off_never_arms():
     assert f.state is State.STANDBY
 
 
-def test_manual_ac_off_while_armed_is_respected():
+def test_ac_reading_off_while_armed_is_never_switched_back_but_still_waited_for():
+    """3 Dec: the battery's cloud said AC off at 17:52, 2 min after it went on; it was on until 18:50."""
     f = armed_flow()
     assert f.step(m(112), present(), False, 80.0, [W]) == []
-    assert f.state is State.STANDBY
-    # the module does not turn it back on for that window ...
-    for t in (113, 120, 130):
+    assert f.state is State.ARMED  # still waiting for the outage
+    for t in (113, 120, 130):  # never switched back on
+        assert not of(f.step(m(t), present(), False, 80.0, [W, W2]), AcOn)
+    assert f.state is State.WAITING_FOR_CUT
+    # the cloud catches up: AC reads on, and the outage goes on as usual
+    f.step(m(131), present(), True, 80.0, [W, W2])
+    acts = f.step(m(150), present(), True, 80.0, [W, W2])
+    assert of(acts, Ask) and acts[0].question.kind == "off"
+
+
+def test_ac_off_until_the_off_question_closes_the_window_quietly():
+    f = armed_flow()
+    f.step(m(112), present(), False, 80.0, [W])
+    assert not of(f.step(m(149), present(), False, 80.0, [W]), AcAlreadyOff)
+    acts = f.step(m(150), present(), False, 80.0, [W, W2])  # start + 30 min: nothing to ask
+    assert acts == [AcAlreadyOff(W.start, W.end)] and f.state is State.STANDBY
+    for t in (151, 200):
         assert f.step(m(t), present(), False, 80.0, [W, W2]) == []
-    # ... but the next window arms again
+    # the next window arms again
     assert f.step(m(390), present(), False, 80.0, [W, W2]) == [AcOn("planned")]
-    assert f.state is State.ARMED
+
+
+def test_ac_off_and_taken_off_the_schedule_closes_quietly_and_can_come_back():
+    f = armed_flow()
+    f.step(m(112), present(), False, 80.0, [W])
+    acts = f.step(m(113), present(), False, 80.0, [])
+    assert of(acts, AcAlreadyOff) and not of(acts, Ask) and f.state is State.STANDBY
+    assert f.step(m(114), present(), False, 80.0, [W]) == [AcOn("planned")]  # put back: armed again
+
+
+def test_power_goes_while_ac_reads_off_is_handled_as_ac_off():
+    f = armed_flow()
+    f.step(m(112), present(), False, 80.0, [W])
+    acts = f.step(m(121), lost(m(121)), False, 80.0, [W])
+    assert not of(acts, Ask) and f.state is State.STANDBY and f.note is not None
 
 
 def test_ac_reading_lagging_after_ac_on_is_not_a_manual_off():
@@ -937,7 +967,7 @@ def test_planned_on_that_finally_works_then_owner_switches_off_is_respected():
     f.step(m(112), present(), False, 80.0, [W])  # this one works
     f.step(m(112.25), present(), True, 80.0, [W])
     assert f.step(m(113), present(), False, 80.0, [W]) == []  # off by hand
-    assert f.state is State.STANDBY
+    assert f.state is State.ARMED  # still waited for, never switched back on
     for t in (115, 117, 130):
         assert not of(f.step(m(t), present(), False, 80.0, [W]), AcOn)
 
