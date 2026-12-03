@@ -82,6 +82,9 @@ section{min-width:0}
 .grid{display:grid;gap:1px;background:var(--line);border:1px solid var(--line)}
 .g4{grid-template-columns:repeat(4,minmax(0,1fr))}
 .cell{background:var(--surface);padding:16px 20px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.g4>.cell:last-child:nth-child(4n+1){grid-column:1 / -1}
+.g4>.cell:last-child:nth-child(4n+2){grid-column:span 3}
+.g4>.cell:last-child:nth-child(4n+3){grid-column:span 2}
 .lbl{font:600 11px/1 Barlow;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
 .big{font:700 30px/1.1 Barlow}
 .read{font:700 20px/1.2 Barlow}
@@ -325,6 +328,8 @@ section{min-width:0}
  .row.tall:has(> .status.sev) > .grow{grid-column:1 / -1;grid-row:2}
  .row.tall:has(> .status.sev) > :not(.status):not(.grow){grid-column:2;grid-row:1;justify-self:end}
  .g4{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .g4>.cell:last-child:nth-child(n){grid-column:auto}
+ .g4>.cell:last-child:nth-child(2n+1){grid-column:1 / -1}
  .form{grid-template-columns:minmax(0,1fr);padding:16px}
  .cell{padding:14px 16px}
  .big{font-size:26px}
@@ -1848,7 +1853,10 @@ class BackupPowerPage extends HTMLElement {
     this._root.addEventListener("click", (e) => {
       const sb = e.target.closest(".sb");
       if (sb) { if (e.detail === 0) this._stepBy(sb, Number(sb.dataset.sb)); return; }
+      const open = this._s.openInfo, inside = e.target.closest(".info-wrap, .info-pop");
       this._click(e);
+      // An (i) bubble closes on a click anywhere else, like the Linked modules one.
+      if (open && !inside && this._s.openInfo === open) this._set({ openInfo: null });
     });
     this._root.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && this._s.openInfo && !this._s.openDd) {
@@ -2647,6 +2655,8 @@ class BackupPowerPage extends HTMLElement {
       const [h, m] = [Math.floor(rt / 60), Math.round(rt % 60)];
       cell(pout > 0 && d.grid?.outage ? "Time left" : "Would last", h ? `${h} h ${pad2(m)}` : String(m), "min",
         pout > 0 ? `At ${num(pout)} W now, down to ${num(minD ?? 0)} %` : "At what the house draws, as the battery works it out");
+    } else if (s.time_left_entity) {
+      cell("Would last", "—", "", "The battery says only while it powers the house");
     }
     if (s.max_charge_entity || s.min_discharge_entity) cell("Limits on the battery", `${num(b.max_charge)} / ${num(minD)}`, "%", `Charges to ${num(b.max_charge)} % · discharges to ${num(minD)} %`);
     if (s.ac_timeout_entity) {
