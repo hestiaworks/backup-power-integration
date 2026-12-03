@@ -688,6 +688,9 @@ const reading = (st) => {
   if (u && Number.isFinite(n)) return `${Math.round(n * 10) / 10} ${u}`;
   return String(st.state);
 };
+/** Plugs and sensors that only have to answer: "Reachable" says so, "On" / "Off" would not (only "unavailable" counts as gone). */
+const reach = (st) => !st || st.state === "unknown" ? "—" : st.state === "unavailable" ? "Not reachable" : "Reachable";
+const REACH_ONLY = ["grid_entity", "reference_entity"];
 /** Home Assistant's way of turning a device name into a service name. */
 const slug = (s) => String(s || "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
 // Problems: Critical, then Warning, then Info.
@@ -700,7 +703,7 @@ const DEVICE_GROUPS = [
   ["Power line", [
     ["grid_entity", "Grid plug", "A plug on the grid-only line, not powered by the battery.", "When it stops answering, the power is out.", false],
     ["grid_voltage_entity", "Grid voltage", "That plug’s voltage reading.", "Under 100 V counts as no power, even if the plug still answers.", true],
-    ["reference_entity", "Reference", "Any Zigbee device powered by the battery.", "Grid plug gone but this one answers: a power cut. Both gone: Zigbee is down, not the power.", true],
+    ["reference_entity", "Reference", "Any Zigbee device powered by the battery.", "It only has to answer Home Assistant; whether it is on or off doesn’t matter. Grid plug gone but this one answers: a power cut. Both gone: Zigbee is down, not the power.", true],
   ]],
   ["Battery", [
     ["ac_entity", "AC output", "The switch for the battery’s AC sockets.", "Everything on the reserve line runs from them.", false],
@@ -2721,11 +2724,11 @@ class BackupPowerPage extends HTMLElement {
     row("Last command to the battery", bat ? `${/^Couldn/.test(bat.text) ? bat.text : `AC ${/turned on/.test(bat.text) ? "on" : "off"} · the battery confirmed it`}${bat.why ? ` · ${bat.why}` : ""}` : "None today", bat ? this._hm(T(bat.at)) : "");
     const chg = this._lastLog(/^(Charging (started|stopped)|Couldn’t turn the charger outlet)/);
     row("Last command to the charger outlet", chg ? (/^Couldn/.test(chg.text) ? `${chg.text} · ${chg.why || ""}` : `${/started/.test(chg.text) ? "On" : "Off"} · confirmed by the outlet`) : s.charger_entity ? "None today" : "No charger outlet picked", chg ? this._hm(T(chg.at)) : "");
-    for (const [key, title] of [["grid_entity", "Grid device"], ["grid_voltage_entity", "Grid voltage"], ["reference_entity", "Reference device on the reserve line"]]) {
+    for (const [key, title] of [["grid_entity", "Grid plug"], ["grid_voltage_entity", "Grid voltage"], ["reference_entity", "Reference"]]) {
       if (!s[key]) { if (key === "grid_entity") row(title, "Not picked · Settings › Devices", ""); continue; }
       const st = this._state(s[key]);
       const ok = st && !["unavailable", "unknown"].includes(st.state);
-      row(title, `${s[key]} · ${st ? st.state : "missing"} · ${ok ? "reporting" : "not reporting"}`, st?.last_changed ? `changed ${this._when(Date.parse(st.last_changed) / 1000)}` : "");
+      row(title, REACH_ONLY.includes(key) ? `${s[key]} · ${reach(st)}` : `${s[key]} · ${st ? st.state : "missing"} · ${ok ? "reporting" : "not reporting"}`, st?.last_changed ? `changed ${this._when(Date.parse(st.last_changed) / 1000)}` : "");
     }
     row("Battery connection", b.reachable ? "Online · updates about every minute" : `Offline${b.connection ? ` · ${b.connection}` : ""} · since ${this._hm(T(b.unreachable_since))}`, b.last_seen ? `last ${this._hm(T(b.last_seen))}` : "");
     const ev = this._lastLog(/^backup_power_restored fired/);
@@ -3037,7 +3040,7 @@ class BackupPowerPage extends HTMLElement {
             : `<div class="small" style="padding:10px 12px">Nothing of that kind${q ? " matches" : " in this house"}.</div>`}</div></div>`;
       }
       return `<div class="devw" data-field="${key}"><div class="drow"><span class="dn">${esc(name)}</span><span class="did">${esc(cur || "")}</span>`
-        + `<span class="dv${cur ? "" : " np"}">${esc(cur ? reading(this._state(cur)) : "Not picked")}</span>`
+        + `<span class="dv${cur ? "" : " np"}">${esc(cur ? (REACH_ONLY.includes(key) ? reach(this._state(cur)) : reading(this._state(cur))) : "Not picked")}</span>`
         + `<span class="info-wrap"><button type="button" class="info" aria-label="About ${esc(name)}" aria-expanded="${info}" data-act="dev-info" data-v="${key}">i</button></span>`
         + (opt && cur ? `<button type="button" class="btn sm quiet xb" aria-label="Clear ${esc(name)}" data-act="pk-clear" data-v="${key}">✕</button>` : `<span class="slot"></span>`)
         + `<button type="button" class="btn sm quiet pkb" aria-expanded="${open}" data-act="pk-open" data-v="${key}">${cur ? "Change" : "Pick"}</button>`
@@ -3133,10 +3136,12 @@ class BackupPowerPage extends HTMLElement {
     const unsaved = ["phones", "ask_ha", "ask_panels", "panels"].some((k) => JSON.stringify(d[k] ?? null) !== JSON.stringify(saved[k] ?? null));
     const busy = this._s.busy === "tq";
     const off = busy || unsaved || t.status === "waiting";
+    if (this._tqSeen !== t.status) { this._tqSeen = t.status; this._tqErr = null; }  // a new outcome replaces an old error
     let st = "";
     if (this._tqErr) st = `<div class="tq-st" role="alert">${esc(this._tqErr)}</div>`;
     else if (t.status === "waiting") st = `<div class="tq-st" role="status"><span>Sent at ${esc(this._hm(T(t.sent_at)))} · waiting for an answer…</span><button type="button" class="lnk" data-act="tq-cancel">Cancel</button></div>`;
     else if (t.status === "answered") st = `<div class="tq-st ok" role="status">✓ Test answered on ${esc(t.answered_by || "—")} at ${esc(this._hm(T(t.answered_at)))} · ${esc(TQ_ANSWER[t.answer] || "—")} · the others were cleared</div>`;
+    else if (t.status === "cancelled") st = `<div class="tq-st" role="status">Test cancelled · ${esc(t.reason || "")}</div>`;
     else if (t.status === "expired") st = `<div class="tq-st" role="status">No answer in 10 min</div>`;
     return `<div class="tq"><button type="button" class="btn sm" data-act="tq-send"${off ? " disabled" : ""}>Send a test question</button><span class="hint">${
       unsaved ? "Save first — the test goes to who is saved." : "Sends Keep on / Turn off to everyone ticked above. Nothing is switched."}</span></div>${st}`;

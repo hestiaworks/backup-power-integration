@@ -8,7 +8,7 @@
  *
  * --state     what the module is doing (see fixture.js); --problems all|none
  * --retry     with --state retrying: outage | no_cut | after_restore
- * --test      the test question under Settings › Who is asked: idle | waiting | answered | expired
+ * --test      the test question under Settings › Who is asked: idle | waiting | answered | cancelled | expired
  * --click     a selector inside the page to click after it settles (repeatable, comma-separated)
  * --measure   a selector whose box is reported after the clicks (a popover)
  * --only      desktop | phone

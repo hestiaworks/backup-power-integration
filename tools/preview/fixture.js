@@ -8,11 +8,11 @@
 //   unconfigured the devices are not picked yet
 // window.PREVIEW_PROBLEMS = "all" shows every problem in the catalogue; window.PREVIEW_RETRY picks
 // the reason of the retried turn-off (outage, no_cut, after_restore). window.PREVIEW_TEST is the
-// test question under Settings › Who is asked: idle, waiting, answered or expired.
+// test question under Settings › Who is asked: idle, waiting, answered, cancelled or expired.
 (() => {
   const STATE = window.PREVIEW_STATE || "later";
   const RETRY = window.PREVIEW_RETRY || "outage";  // why the failing off was decided: outage, no_cut, after_restore
-  const TEST = window.PREVIEW_TEST || "idle";  // the test question: idle, waiting, answered, expired
+  const TEST = window.PREVIEW_TEST || "idle";  // the test question: idle, waiting, answered, cancelled, expired
   const now = Math.floor(Date.now() / 1000);
   const iso = (t) => (t == null ? null : new Date(t * 1000).toISOString());
   const min = 60, hour = 3600, day = 86400;
@@ -99,6 +99,7 @@
       status: TEST, sent_at: TEST === "idle" ? null : iso(now - (TEST === "expired" ? 14 : 2) * min),
       answered_by: TEST === "answered" ? "Alex’s iPhone" : null, answer: TEST === "answered" ? "keep" : null,
       answered_at: TEST === "answered" ? iso(now - min) : null,
+      ...(TEST === "cancelled" ? { reason: "A real question was asked" } : {}),
     },
     diagnostics: { ha_off_gap_min: 147, lines: ["Home Assistant was off 147 min"], started_at: iso(at(today, 11, 34)), booted: true, clean_stop: false, last_seen: iso(at(today, 9, 12)) },
   };

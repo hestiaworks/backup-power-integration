@@ -681,6 +681,29 @@ async def test_successful_retry_after_restart_is_logged_and_reported(
     assert notify[-1].data["message"] == "No answer — AC turned off"
 
 
+async def test_a_retry_that_works_reaches_new_panels_as_a_notice(hass, hass_storage, at_t0, notify):
+    from .test_asking import add_panels
+
+    panel = async_mock_service(hass, "nspanel_companion", "notify")
+    clear = async_mock_service(hass, "nspanel_companion", "clear_notification")
+    (device,) = add_panels(hass, "kitchen")
+    flow = {
+        "state": "standby", "since": (T0 - timedelta(minutes=5)).isoformat(),
+        "pending_off": "no_cut", "pending_until": (T0 + timedelta(hours=1)).isoformat(),
+        "off_failed": True, "retry_at": (T0 - timedelta(minutes=1)).isoformat(),
+        "off_qid": "off-1", "off_by": None,
+    }
+    storage(hass_storage, {"ask_panels": True}, flow=flow)
+    Switches(hass)
+    house(hass, ac="on")
+    entry, c = await start(hass, at_t0)
+    await advance(hass, at_t0, 180)
+    assert clear[-1].data["tag"] == "backup_power_off-1"
+    d = panel[-1].data
+    assert d["message"] == "No answer — AC turned off" and d["importance"] == "normal"
+    assert "tag" not in d and "actions" not in d and d["device_id"] == [device]
+
+
 async def test_no_answer_failed_off_logs_decision_and_restores_on_retry(
     hass, hass_storage, at_t0, notify
 ):

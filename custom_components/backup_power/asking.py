@@ -258,3 +258,14 @@ class Asker:
             )
         if targets.panels:
             await self._panels_send(message, "normal", title, targets.panel_devices)
+
+    async def panel_notice(self, text: str, targets: AskTargets) -> None:
+        """A result for panels that no longer show the question (cleared by tag): a plain notice.
+
+        Without clear_notification, `close` already sent the result as a notice.
+        """
+        if targets.panels and self._panels_new():
+            await self._panels_send(text, "normal", CLOSE_TITLE, targets.panel_devices)
+
+    async def dismiss(self, notification_id: str) -> None:
+        await self._call("persistent_notification", "dismiss", {"notification_id": notification_id})

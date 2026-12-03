@@ -142,6 +142,7 @@ class BackupPowerCoordinator:
         self.test: dict[str, Any] = _test_idle()  # what the page shows under Who is asked
         self._test_q: Question | None = None  # the test question waiting for an answer
         self._test_targets: AskTargets | None = None
+        self._test_send: asyncio.Task | None = None  # the test's ask, still going out
 
     # ---- settings → modules ---------------------------------------------------
 
@@ -207,6 +208,8 @@ class BackupPowerCoordinator:
 
     async def async_start(self) -> None:
         self.asker.async_start()
+        # a test notification left from before a restart has nothing waiting behind it
+        await self.asker.dismiss(TEST_NOTIFICATION)
         self._watch_entities()
         self._unsubs += [
             async_track_time_interval(self.hass, self._tick, TICK),
@@ -495,9 +498,8 @@ class BackupPowerCoordinator:
             # a real question replaces a waiting test: its copies go, so only the real one is answered
             test = self._test_q
             self._test_q = None
-            self._set_test(status="idle")
-            self._spawn(self.asker.close(test, "Test question cancelled — a real question was asked",
-                                         self._test_targets, notification_id=TEST_NOTIFICATION))
+            self._set_test(status="cancelled", reason="A real question was asked")
+            self._spawn(self._close_test(test, "Test question cancelled — a real question was asked"))
 
     async def _record_no_cut(self, q: Question) -> None:
         """A planned cut that did not come is a history record too (no minutes out), so the page can list it."""
@@ -592,8 +594,11 @@ class BackupPowerCoordinator:
         if held and qid is not None and by is None:
             ex["last_nobody_answered"], ex["last_nobody_answered_id"] = held, qid
         if qid is not None:
-            await self.asker.close(_stub(qid, now), result_text(CloseQuestion(qid, "off", by), None),
-                                   self._targets())
+            text = result_text(CloseQuestion(qid, "off", by), None)
+            targets = self._targets()
+            await self.asker.close(_stub(qid, now), text, targets)
+            # the question's copy on panels is already cleared, so its result goes out as a notice
+            await self.asker.panel_notice(text, targets)
         await self._save_all()
 
     async def _record(self, now: datetime, a: RecordOutage) -> None:
@@ -769,8 +774,21 @@ class BackupPowerCoordinator:
             q = Question(f"{TEST_PREFIX}{int(now.timestamp())}", "keep", now, now + TEST_TTL, "off")
             self._test_q, self._test_targets = q, targets
             self._set_test(status="waiting", sent_at=iso(now))
-        await self.asker.ask(q, TEST_TITLE, TEST_MESSAGE, targets, notification_id=TEST_NOTIFICATION)
+        send = self._test_send = asyncio.ensure_future(
+            self.asker.ask(q, TEST_TITLE, TEST_MESSAGE, targets, notification_id=TEST_NOTIFICATION))
+        try:
+            await asyncio.shield(send)
+        finally:
+            if self._test_send is send and send.done():
+                self._test_send = None
         return dict(self.test)
+
+    async def _close_test(self, q: Question, text: str) -> None:
+        """Clear the test everywhere, once its own send has finished (or the clear could come first)."""
+        send = self._test_send
+        if send is not None and not send.done():
+            await asyncio.wait([send])
+        await self.asker.close(q, text, self._test_targets, notification_id=TEST_NOTIFICATION)
 
     async def _test_answer(self, question_id: str, answer: str, by: str) -> bool:
         q = self._test_q
@@ -778,8 +796,7 @@ class BackupPowerCoordinator:
             return False
         self._test_q = None
         self._set_test(status="answered", answered_by=by, answer=answer, answered_at=iso(dt_util.utcnow()))
-        await self.asker.close(q, f"Test answered on {by} · {_ANSWER_TEXT[answer]}", self._test_targets,
-                               notification_id=TEST_NOTIFICATION)
+        await self._close_test(q, f"Test answered on {by} · {_ANSWER_TEXT[answer]}")
         return True
 
     async def cancel_test(self) -> bool:
@@ -788,7 +805,7 @@ class BackupPowerCoordinator:
             return False
         self._test_q = None
         self._set_test(status="idle")
-        await self.asker.close(q, "Test question cancelled", self._test_targets, notification_id=TEST_NOTIFICATION)
+        await self._close_test(q, "Test question cancelled")
         return True
 
     @callback
@@ -798,8 +815,7 @@ class BackupPowerCoordinator:
             return
         self._test_q = None
         self._set_test(status="expired")
-        self._spawn(self.asker.close(q, "Test question: no answer in 10 min", self._test_targets,
-                                     notification_id=TEST_NOTIFICATION))
+        self._spawn(self._close_test(q, "Test question: no answer in 10 min"))
 
     async def check_schedule(self) -> FetchResult | None:
         address = self._address()

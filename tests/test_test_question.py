@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
 
+from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import async_mock_service
+
+from custom_components.backup_power.flow import Question
 
 from .test_coordinator import AC, GRID, PHONE, T0, Switches, advance, at_t0, house, notify, start, storage  # noqa: F401
 from .test_entities import _asking
@@ -151,17 +155,56 @@ async def test_no_answer_in_ten_minutes_expires_it(hass, hass_storage, at_t0, no
 
 
 async def test_a_real_question_clears_a_waiting_test(hass, hass_storage, at_t0, notify):
-    sw, c = await ready(hass, hass_storage, at_t0, ac="on")
+    dismissed = async_mock_service(hass, "persistent_notification", "dismiss")
+    async_mock_service(hass, "persistent_notification", "create")
+    sw, c = await ready(hass, hass_storage, at_t0, {"ask_ha": True}, ac="on")
     await c.send_test()
     qid = qid_of(notify)
     hass.states.async_set(GRID, "unavailable")
     await advance(hass, at_t0, 45)
     await hass.async_block_till_done(wait_background_tasks=True)
     assert c.data["state"] == "asking_keep"
-    assert c.data["test"]["status"] == "idle"
+    assert c.data["test"]["status"] == "cancelled" and c.data["test"]["reason"] == "A real question was asked"
     assert {"message": "clear_notification", "data": {"tag": f"backup_power_{qid}"}} in [n.data for n in notify]
+    # once at start-up, once for the test closed by the real question
+    assert [d.data["notification_id"] for d in dismissed] == ["backup_power_test_question"] * 2
     titles = [n.data.get("title") for n in notify]
     assert "Power is out" in titles
+
+
+async def test_the_test_close_waits_for_its_send(hass, hass_storage, at_t0, notify):
+    order, gate = [], asyncio.Event()
+
+    async def slow_notify(call):
+        first = "notify" not in order
+        order.append("notify")
+        if first:
+            await gate.wait()
+            order.append("notify done")
+
+    async def clear(call):
+        order.append("clear")
+
+    hass.services.async_register("nspanel_companion", "notify", slow_notify)
+    hass.services.async_register("nspanel_companion", "clear_notification", clear)
+    sw, c = await ready(hass, hass_storage, at_t0, {"ask_panels": True}, ac="on")
+    send = hass.async_create_task(c.send_test())
+    while "notify" not in order:
+        await asyncio.sleep(0)
+    now = dt_util.utcnow()
+    await c._ask(now, Question("keep-1", "keep", now, now + timedelta(minutes=2), "off"))
+    assert "clear" not in order  # the test's send has not finished
+    gate.set()
+    await send
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert order.index("clear") > order.index("notify done")
+    assert c.data["test"]["status"] == "cancelled"
+
+
+async def test_start_up_dismisses_a_leftover_test_notification(hass, hass_storage, at_t0, notify):
+    dismissed = async_mock_service(hass, "persistent_notification", "dismiss")
+    sw, c = await ready(hass, hass_storage, at_t0, {"ask_ha": True})
+    assert [d.data["notification_id"] for d in dismissed] == ["backup_power_test_question"]
 
 
 async def test_nobody_to_ask_is_refused(hass, hass_storage, at_t0, notify, hass_ws_client):
