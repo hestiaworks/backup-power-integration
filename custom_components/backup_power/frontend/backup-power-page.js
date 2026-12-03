@@ -2095,8 +2095,8 @@ class BackupPowerPage extends HTMLElement {
       if (v === "all") { this._s.pnMemo = Array.isArray(d.panels) ? d.panels : this._s.pnMemo; d.panels = "all"; }
       else {
         const known = this._panelDevices().map((p) => p.id);
-        // Until the panels are known, keep what was chosen rather than turning it into an empty list.
-        d.panels = this._s.pnMemo || (known.length ? known : Array.isArray(this._settings?.panels) ? this._settings.panels : []);
+        if (!known.length && !this._s.pnMemo) return; // the radio is disabled then; never an empty list from a list not loaded yet
+        d.panels = this._s.pnMemo || known;
       }
       this._render();
     }
@@ -3114,7 +3114,9 @@ class BackupPowerPage extends HTMLElement {
     const devs = this._panelDevices();
     const all = d.panels == null || d.panels === "all";
     const on = new Set(all ? [] : d.panels);
-    const radio = (v, on_, label) => `<label class="check"><input type="radio" name="bp-pn" data-act="pn-mode" data-v="${v}"${on_ ? " checked" : ""}><span>${esc(label)}</span></label>`;
+    // "Only these" starts from the panels listed, so it waits until they are known (unless a choice is remembered).
+    const wait = (v) => v === "only" && all && !devs.length && !this._s.pnMemo;
+    const radio = (v, on_, label) => `<label class="check"><input type="radio" name="bp-pn" data-act="pn-mode" data-v="${v}"${on_ ? " checked" : ""}${wait(v) ? " disabled" : ""}><span>${esc(label)}</span></label>`;
     const list = all ? "" : `<div class="pn-list">${devs.length
       ? devs.map((p) => `<label class="check"><input type="checkbox" data-act="pn-dev" data-v="${esc(p.id)}"${on.has(p.id) ? " checked" : ""}><span>${esc(p.name)}</span></label>`).join("")
       : `<span class="small">No panels found.</span>`}</div>`;
