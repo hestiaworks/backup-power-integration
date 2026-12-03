@@ -33,6 +33,7 @@ async def test_settings_defaults_from_const(hass, hass_storage):
                 "min_discharge_entity", "ac_timeout_entity", "connection_entity", "capacity_wh"):
         assert s[key] is None, key
     assert s["phones"] == []
+    assert s["panels"] == "all"
     assert s["ask_ha"] and s["ask_panels"] and s["critical_keep"]
     assert store.flow is None and store.note is None and store.last_seen is None
     assert store.clean_stop is False

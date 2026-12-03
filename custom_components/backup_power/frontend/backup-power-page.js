@@ -273,6 +273,11 @@ section{min-width:0}
 .who .check{align-items:flex-start;line-height:1.4}
 .who .check input{margin-top:2px}
 .who .check span small{display:block;font:400 12px/1.4 Barlow;color:var(--muted)}
+.pn{border:0;margin:-4px 0 0 24px;padding:0;min-width:0;display:flex;flex-direction:column;gap:10px}
+.pn.dim{opacity:.45}
+.pn-mode{display:flex;flex-wrap:wrap;gap:8px 20px}
+.pn-list{display:flex;flex-wrap:wrap;gap:8px 20px;padding:10px 12px;background:var(--canvas);border:1px solid var(--line)}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .evrow{display:flex;flex-direction:column;gap:10px;padding:16px 20px}
 .devw > .picker{border-top:1px solid var(--line)}
 
@@ -2086,6 +2091,17 @@ class BackupPowerPage extends HTMLElement {
       d.phones = order.filter((x) => on.has(x));
       this._render();
     }
+    else if (act === "pn-mode" && d) {
+      if (v === "all") { this._s.pnMemo = Array.isArray(d.panels) ? d.panels : this._s.pnMemo; d.panels = "all"; }
+      else d.panels = this._s.pnMemo || this._panelDevices().map((p) => p.id);
+      this._render();
+    }
+    else if (act === "pn-dev" && d && Array.isArray(d.panels)) {
+      const on = new Set(d.panels);
+      on.has(v) ? on.delete(v) : on.add(v);
+      d.panels = this._panelDevices().map((p) => p.id).filter((x) => on.has(x));
+      this._render();
+    }
     else if (act === "phone-add") this._set({ addPhone: !this._s.addPhone });
     else if (act === "phone-pick" && d) { d.phones = [...(d.phones || []).filter((x) => x !== v), v]; this._set({ addPhone: false }); }
     else if (act === "pk-open") { this._s.pkq = ""; this._set({ pk: this._s.pk === v ? null : v }); }
@@ -3052,7 +3068,8 @@ class BackupPowerPage extends HTMLElement {
       ${phones.map((p) => check("phone", p, have.has(p), this._phoneName(p), `Phone notification with Keep on / Turn off · notify.${p}`)).join("")}
       ${check("phone-add", "", this._s.addPhone, "Add another phone", "Any notify service from the Home Assistant app")}${addList}
       ${check("toggle", "ask_ha", d.ask_ha, "Home Assistant", "A notification in the sidebar, and the question on this page")}
-      ${check("toggle", "ask_panels", d.ask_panels, "Panels · NSPanel Companion", "All panels show the question with a countdown. Needs the panel app update that adds countdown questions; until then panels show it as an important notification without the timer.")}
+      ${check("toggle", "ask_panels", d.ask_panels, "Panels · NSPanel Companion", "Panels show the question with Keep on / Turn off and a countdown. Answering on one closes it on the others.")}
+      ${this._panelPicker(d)}
       ${ferrHtml(this._fieldErrFor("phones"))}</div>${this._testQuestion()}</div></section>`);
     // Charging
     const chg = !!d.charger_entity;
@@ -3083,13 +3100,31 @@ class BackupPowerPage extends HTMLElement {
     return this._s.det;
   }
 
+  /** The panels NSPanel Companion has found: [{id, name}], once the links have loaded. */
+  _panelDevices() {
+    return (this._links?.modules || []).find((m) => m.domain === "nspanel_companion")?.panel_devices || [];
+  }
+
+  /** Who is asked › Panels: all of them (new ones too), or a tick per panel. */
+  _panelPicker(d) {
+    const devs = this._panelDevices();
+    const all = d.panels == null || d.panels === "all";
+    const on = new Set(all ? [] : d.panels);
+    const radio = (v, on_, label) => `<label class="check"><input type="radio" name="bp-pn" data-act="pn-mode" data-v="${v}"${on_ ? " checked" : ""}><span>${esc(label)}</span></label>`;
+    const list = all ? "" : `<div class="pn-list">${devs.length
+      ? devs.map((p) => `<label class="check"><input type="checkbox" data-act="pn-dev" data-v="${esc(p.id)}"${on.has(p.id) ? " checked" : ""}><span>${esc(p.name)}</span></label>`).join("")
+      : `<span class="small">No panels found.</span>`}</div>`;
+    return `<fieldset class="pn${d.ask_panels ? "" : " dim"}"${d.ask_panels ? "" : " disabled"}><legend class="vh">Which panels are asked</legend>
+      <div class="pn-mode">${radio("all", all, "All panels (new ones too)")}${radio("only", !all, "Only these")}</div>${list}</fieldset>`;
+  }
+
   /** Who is asked › Send a test question: the button, and how the last test went. */
   _testQuestion() {
     const t = this._data?.test || { status: "idle" };
     const d = this._draft || {};
     const saved = this._settings || {};
     // The test goes to who is saved: with unsaved changes here it would not go where the ticks say.
-    const unsaved = ["phones", "ask_ha", "ask_panels"].some((k) => JSON.stringify(d[k] ?? null) !== JSON.stringify(saved[k] ?? null));
+    const unsaved = ["phones", "ask_ha", "ask_panels", "panels"].some((k) => JSON.stringify(d[k] ?? null) !== JSON.stringify(saved[k] ?? null));
     const busy = this._s.busy === "tq";
     const off = busy || unsaved || t.status === "waiting";
     let st = "";

@@ -222,3 +222,14 @@ async def test_close_with_keep_action_offers_keep_ac_on(hass: HomeAssistant):
     assert result["message"] == "Couldn’t turn AC off"
     assert result["data"]["tag"] == "backup_power_q1"
     assert result["data"]["actions"] == [{"action": "BACKUP_POWER_KEEP_q1", "title": "Keep AC on"}]
+
+
+async def test_only_the_chosen_panels_are_asked(hass: HomeAssistant):
+    panel = async_mock_service(hass, "nspanel_companion", "notify")
+    kitchen, hall = add_panels(hass, "kitchen", "hall")
+    asker, _ = await make(hass)
+    await asker.ask(q(), "t", "m", targets(phones=[], ha=False, panel_devices=[hall]))
+    assert panel[0].data["device_id"] == [hall]
+    panel.clear()
+    await asker.ask(q(), "t", "m", targets(phones=[], ha=False, panel_devices=[]))
+    assert panel == []

@@ -33,6 +33,7 @@ class AskTargets:
     ha: bool
     panels: bool
     critical_keep: bool = True
+    panel_devices: list[str] | None = None  # None: every panel; else only these device ids
 
 
 def _tag(q: Question) -> str:
@@ -110,10 +111,12 @@ class Asker:
             if any(len(i) >= 2 and i[0] == PANELS_DOMAIN for i in d.identifiers)
         ]
 
-    async def _panels_send(self, message: str, importance: str, title: str) -> None:
+    async def _panels_send(
+        self, message: str, importance: str, title: str, only: list[str] | None = None
+    ) -> None:
         if not self.hass.services.has_service(PANELS_DOMAIN, "notify"):
             return
-        devices = self._panel_devices()
+        devices = [d for d in self._panel_devices() if only is None or d in only]
         if not devices:
             return
         await self._call(
@@ -155,7 +158,7 @@ class Asker:
                 },
             )
         if targets.panels:
-            await self._panels_send(message + PANEL_HINT, "important", title)
+            await self._panels_send(message + PANEL_HINT, "important", title, targets.panel_devices)
 
     async def close(
         self, q: Question, result_text: str, targets: AskTargets, keep_action: bool = False,
@@ -180,7 +183,7 @@ class Asker:
             "persistent_notification", "dismiss", {"notification_id": notification_id}
         )
         if targets.panels:
-            await self._panels_send(result_text, "normal", CLOSE_TITLE)
+            await self._panels_send(result_text, "normal", CLOSE_TITLE, targets.panel_devices)
 
     async def notice(self, title: str, message: str, targets: AskTargets) -> None:
         await self._phones_send(targets.phones, {"title": title, "message": message})
@@ -191,4 +194,4 @@ class Asker:
                 {"notification_id": NOTICE_NOTIFICATION, "title": title, "message": message},
             )
         if targets.panels:
-            await self._panels_send(message, "normal", title)
+            await self._panels_send(message, "normal", title, targets.panel_devices)

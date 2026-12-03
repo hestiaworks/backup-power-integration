@@ -394,8 +394,9 @@ async def ws_links(hass, connection, msg) -> None:
                "needs": None, "newer": None, "facts": {"at": None}}
         if domain == "nspanel_companion":
             # The page's "used for questions · <version> · <n> panels": each panel is a device of its own.
-            row["panels"] = sum(1 for d in dr.async_get(hass).devices.values()
-                                if any(i[0] == domain for i in d.identifiers))
+            panels = [d for d in dr.async_get(hass).devices.values() if any(i[0] == domain for i in d.identifiers)]
+            row["panels"] = len(panels)
+            row["panel_devices"] = [{"id": d.id, "name": d.name_by_user or d.name or d.id} for d in panels]
         modules.append(row)
     connection.send_result(msg["id"], {"self": DOMAIN, "version": VERSION, "modules": modules})
 

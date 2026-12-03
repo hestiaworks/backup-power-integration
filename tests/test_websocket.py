@@ -492,3 +492,58 @@ async def test_answer_keep_without_a_question_id(hass, hass_storage, at_t0, noti
     await client.send_json({"id": 1, "type": "backup_power/answer", "question_id": None, "answer": "keep"})
     msg = await client.receive_json()
     assert not msg["success"] and msg["error"]["code"] == "no_question"  # nothing to stop
+
+
+# --- which panels are asked ----------------------------------------------------------------------
+
+
+def add_panels(hass, **named):
+    """nspanel_companion devices {id: name}; returns {id: device id}. A device of another domain comes too."""
+    from homeassistant.helpers import device_registry as dr
+
+    entry = MockConfigEntry(domain="nspanel_companion")
+    entry.add_to_hass(hass)
+    reg = dr.async_get(hass)
+    reg.async_get_or_create(config_entry_id=entry.entry_id, identifiers={("other", "x")}, name="Not a panel")
+    return {pid: reg.async_get_or_create(config_entry_id=entry.entry_id,
+                                         identifiers={("nspanel_companion", pid)}, name=name).id
+            for pid, name in named.items()}
+
+
+async def test_panels_validation(hass, hass_storage, at_t0, notify):
+    entry, c = await setup(hass, hass_storage, at_t0)
+    assert await c.save_settings({"panels": "all"}) == {}
+    assert await c.save_settings({"panels": ["a", "b"]}) == {}
+    assert await c.save_settings({"panels": []}) == {}  # only these, none ticked: nobody on a panel is asked
+    assert await c.save_settings({"panels": "some"}) == {"panels": "invalid:panels"}
+    assert await c.save_settings({"panels": [1]}) == {"panels": "invalid:panels"}
+    assert await c.save_settings({"panels": ["a", ""]}) == {"panels": "invalid:panels"}
+    assert c.settings["panels"] == []
+
+
+async def test_a_removed_panel_drops_out(hass, hass_storage, at_t0, notify):
+    from homeassistant.helpers import device_registry as dr
+
+    entry, c = await setup(hass, hass_storage, at_t0)
+    ids = add_panels(hass, kitchen="Kitchen", hall="Hall")
+    assert c._targets().panel_devices is None  # "all": nothing is sent, so new panels are asked too
+    await c.save_settings({"panels": list(ids.values())})
+    assert c._targets().panel_devices == list(ids.values())
+    dr.async_get(hass).async_remove_device(ids["hall"])
+    assert c._targets().panel_devices == [ids["kitchen"]]
+    assert c.settings["panels"] == list(ids.values())  # the saved choice is left as it was
+    await c.save_settings({"panels": []})
+    assert c._targets().panel_devices == []
+
+
+async def test_links_lists_panel_devices(hass, hass_storage, at_t0, notify, hass_ws_client):
+    from homeassistant.helpers import device_registry as dr
+
+    entry, c = await setup(hass, hass_storage, at_t0)
+    ids = add_panels(hass, kitchen="Kitchen panel", hall="Hall")
+    dr.async_get(hass).async_update_device(ids["hall"], name_by_user="Hallway")
+    res = await ask(await hass_ws_client(hass), 1, "links")
+    rows = {m["domain"]: m for m in res["modules"]}
+    assert sorted(rows["nspanel_companion"]["panel_devices"], key=lambda p: p["name"]) == [
+        {"id": ids["hall"], "name": "Hallway"}, {"id": ids["kitchen"], "name": "Kitchen panel"}]
+    assert rows["nspanel_companion"]["panels"] == 2

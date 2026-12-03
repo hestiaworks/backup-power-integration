@@ -27,11 +27,12 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
 from homeassistant.util import dt as dt_util
 
 from . import battery, energy
-from .asking import CLOSE_TITLE, TEST_NOTIFICATION, AskTargets, Asker
+from .asking import CLOSE_TITLE, PANELS_DOMAIN, TEST_NOTIFICATION, AskTargets, Asker
 from .charging import ChargeSettings, Charging
 from .flow import (
     AcOff, AcOn, Ask, CloseQuestion, FireEvent, Flow, FlowSettings, NotAsked, Notice, Question,
@@ -174,7 +175,13 @@ class BackupPowerCoordinator:
 
     def _targets(self) -> AskTargets:
         s = self.settings
-        return AskTargets(list(s["phones"]), bool(s["ask_ha"]), bool(s["ask_panels"]), bool(s["critical_keep"]))
+        chosen = s["panels"]
+        if chosen != "all":  # a panel removed since it was ticked drops out here; the saved choice is not rewritten
+            present = {d.id for d in dr.async_get(self.hass).devices.values()
+                       if any(len(i) >= 2 and i[0] == PANELS_DOMAIN for i in d.identifiers)}
+            chosen = [p for p in chosen if p in present]
+        return AskTargets(list(s["phones"]), bool(s["ask_ha"]), bool(s["ask_panels"]), bool(s["critical_keep"]),
+                          None if chosen == "all" else chosen)
 
     def _address(self) -> Address | None:
         s = self.settings

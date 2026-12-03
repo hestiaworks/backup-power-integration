@@ -183,7 +183,7 @@
     cycles_entity: "sensor.delta_2_max_cycles", power_in_entity: "sensor.delta_2_max_total_in_power", power_out_entity: "sensor.delta_2_max_total_out_power",
     time_to_full_entity: null, time_left_entity: null, max_charge_entity: "number.delta_2_max_max_charge_level", min_discharge_entity: "number.delta_2_max_min_discharge_level",
     ac_timeout_entity: "select.delta_2_max_ac_timeout", connection_entity: "sensor.delta_2_max_status",
-    phones: ["mobile_app_iphone_taras"], ask_ha: true, ask_keep: true, manage_charging: true, ask_panels: true, critical_keep: true, capacity_wh: 2048,
+    phones: ["mobile_app_iphone_taras"], ask_ha: true, ask_keep: true, manage_charging: true, ask_panels: true, panels: "all", critical_keep: true, capacity_wh: 2048,
   };
   if (STATE === "unconfigured") for (const k of Object.keys(settings)) if (k.endsWith("_entity")) settings[k] = null;
   const st = (id, name, state, attrs = {}) => [id, { entity_id: id, state, attributes: { friendly_name: name, ...attrs }, last_changed: iso(now - 3 * hour) }];
@@ -225,7 +225,7 @@
       return { ok: true, test: data.test };
     },
     "backup_power/test_question/cancel": () => { data.test = { status: "idle", sent_at: null, answered_by: null, answer: null, answered_at: null }; return { ok: true }; },
-    "backup_power/links": () => ({ self: "backup_power", version: "0.1.3", modules: [{ domain: "nspanel_companion", state: "none", version: "0.81.2", needs: null, newer: null, facts: { at: null }, panels: 3 }] }),
+    "backup_power/links": () => ({ self: "backup_power", version: "0.1.3", modules: [{ domain: "nspanel_companion", state: "none", version: "0.81.2", needs: null, newer: null, facts: { at: null }, panels: 3, panel_devices: [{ id: "d1", name: "Living room" }, { id: "d2", name: "Kitchen" }, { id: "d3", name: "Bedroom upstairs corridor" }] }] }),
     "backup_power/link": (m) => { linked.add(m.domain); return { linked: m.domain }; },
     "backup_power/unlink": (m) => { linked.delete(m.domain); return { unlinked: m.domain }; },
   };

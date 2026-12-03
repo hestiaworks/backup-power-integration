@@ -45,7 +45,7 @@ def default_settings() -> dict[str, Any]:
     for key in _DEVICE_ENTITIES + _DETAIL_ENTITIES:
         settings[key] = None
     settings.update(
-        phones=[], ask_ha=True, ask_panels=True, critical_keep=True, capacity_wh=None
+        phones=[], ask_ha=True, ask_panels=True, panels="all", critical_keep=True, capacity_wh=None
     )
     return settings
 

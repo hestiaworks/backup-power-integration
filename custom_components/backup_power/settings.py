@@ -57,6 +57,9 @@ def validate_settings(hass: HomeAssistant, s: dict[str, Any], changed) -> dict[s
         elif key == "phones":
             if not isinstance(v, list) or not all(isinstance(p, str) and p for p in v):
                 bad(key)
+        elif key == "panels":  # "all" (new panels too), or the device ids of the panels that are asked
+            if v != "all" and not (isinstance(v, list) and all(isinstance(p, str) and p for p in v)):
+                bad(key)
         elif key == "capacity_wh":
             if v is not None and not _number(v, 1, 1_000_000):
                 bad(key)
