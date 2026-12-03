@@ -1100,3 +1100,39 @@ def test_a_window_whose_end_changed_after_its_cut_is_not_armed_again():
     for t in (137, 150, 160, 200):
         acts = f.step(m(t), present(m(130)), True, 78.0, [shorter])
         assert not of(acts, Ask) and not of(acts, AcOn) and f.state is State.STANDBY
+
+
+def test_taken_off_the_schedule_after_ac_went_on_asks_at_once():
+    """3 Dec: AC on at 17:50 for 18:00–20:00, and at 17:53 the site took the outage off."""
+    f = armed_flow()
+    acts = f.step(m(113), present(), True, 80.0, [])
+    asks = of(acts, Ask)
+    assert asks and asks[0].question.kind == "off" and asks[0].question.reason == "removed"
+    assert f.state is State.ASKING_OFF
+    acts = f.answer(m(115), f.question.id, "off", "TownHouse")
+    assert of(acts, AcOff) and f.state is State.STANDBY
+    # put back on the schedule later: armed again (not done, unlike a cut that didn't come)
+    acts = f.step(m(116), present(), False, 80.0, [W])
+    assert of(acts, AcOn) and f.state is State.ARMED
+
+
+def test_put_back_while_asking_cancels_the_question():
+    f = armed_flow()
+    f.step(m(113), present(), True, 80.0, [])
+    qid = f.question.id
+    acts = f.step(m(114), present(), True, 80.0, [W])
+    assert [a for a in of(acts, CloseQuestion) if a.id == qid and a.result == "cancelled"]
+    assert f.question is None and f.state is State.ARMED
+
+
+def test_taken_off_keeps_its_reason_over_a_restart():
+    f = armed_flow()
+    f.step(m(113), present(), True, 80.0, [])
+    g = Flow(FlowSettings(), f.snapshot())
+    assert g.question.reason == "removed"
+
+
+def test_schedule_not_used_never_counts_as_taken_off():
+    f = armed_flow()
+    f.settings = FlowSettings(use_schedule=False)
+    assert not of(f.step(m(113), present(), True, 80.0, []), Ask)

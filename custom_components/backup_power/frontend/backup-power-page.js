@@ -795,7 +795,7 @@ const slug = (s) => String(s || "").toLowerCase().normalize("NFKD").replace(/[^a
 TABS.drawing = "Drawing";
 const TAB_NAMES = { Drawing: "What’s drawing" };
 const SEVR = { critical: 0, warning: 1, info: 2 };
-const KIND_PILL = { planned: ["Planned", "status waiting"], unplanned: ["Unplanned", "status critical"], no_cut: ["Didn’t come", "status offline"] };
+const KIND_PILL = { planned: ["Planned", "status waiting"], unplanned: ["Unplanned", "status critical"], no_cut: ["Didn’t come", "status offline"], removed: ["Taken off", "status offline"] };
 // Settings › Devices as canvas v73 groups them: Power line, Battery, and Battery details (folded).
 // [setting, name, Pick:, Why:, optional]. Pick and Why are the canvas's ⓘ texts; the numbers in them
 // that are settings (100 V, 80 %, 0 °C) are read from the settings when shown.
@@ -2624,10 +2624,10 @@ class BackupPowerPage extends HTMLElement {
       const text = out
         ? (off ? `The house is running from the battery. If nobody answers by ${by}, AC turns off — and Home Assistant goes off with it. After that, only the battery’s own app or buttons can turn it back on.`
           : `The house is running from the battery. If nobody answers by ${by}, AC stays on until the power is back.`)
-        : `${w ? `The outage was planned for ${this._win(w)}, but the power is still on.` : "The planned outage didn’t come: the power is still on."} If nobody answers by ${by}, ${off ? "AC turns off" : "AC stays on"}. Home Assistant stays on either way.`;
+        : `${q.reason === "removed" ? "The provider took the planned outage off the schedule, and the power is on." : w ? `The outage was planned for ${this._win(w)}, but the power is still on.` : "The planned outage didn’t come: the power is still on."} If nobody answers by ${by}, ${off ? "AC turns off" : "AC stays on"}. Home Assistant stays on either way.`;
       const [yes, no] = out ? [["Keep on", "keep"], ["Turn off", "off"]] : [["Turn off now", "off"], ["Keep on", "keep"]];
       const where = this._askedOn();
-      const title = out ? "Power is out. Keep the battery’s AC on?" : "The planned outage didn’t come. Turn the battery’s AC off?";
+      const title = out ? "Power is out. Keep the battery’s AC on?" : q.reason === "removed" ? "The planned outage was taken off the schedule. Turn the battery’s AC off?" : "The planned outage didn’t come. Turn the battery’s AC off?";
       return `<section><div class="askq ${out ? "out" : "idle"}" role="alertdialog" aria-label="${esc(title)}">
         <div class="qhead"><div class="qtitle">${esc(title)}</div><div class="clock"><span class="small">${off ? "AC turns off in" : "Answer within"}</span><b aria-live="polite">${Math.floor(left / 60)}:${pad2(left % 60)}</b></div></div>
         <div class="qbar"><div style="width:${((left / total) * 100).toFixed(1)}%"></div></div>

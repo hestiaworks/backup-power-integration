@@ -88,7 +88,7 @@ class BackupPowerStore:
         saved = dict(data.get("settings") or {})
         # Replaced by phone_alert in 0.2.0; the owner chose time-sensitive for existing installs too.
         saved.pop("critical_keep", None)
-        # 0.3.0's "show on Now" switch; What's drawing is a tab of its own since 0.4.0.
+        # 0.3.0's "show on Now" switch; What's drawing is a tab of its own since 0.4.1.
         saved.pop("drawing_show", None)
         self.settings = {**default_settings(), **saved}
         self.flow = data.get("flow")

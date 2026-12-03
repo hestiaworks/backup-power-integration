@@ -155,6 +155,7 @@ class BackupPowerCoordinator:
         self._reply_unsub: Callable[[], None] | None = None
         self.drawing = Knowledge(store.extra.get("drawing"))  # what the battery carries (drawing.py)
         self.drawing_table: dict | None = None
+        self._ac_cmd: tuple[bool, datetime] | None = None  # our own AC command: (on?, expected by)
         self._device_down = False  # the grid device's own state read as no grid at the last pass
 
     # ---- settings → modules ---------------------------------------------------
@@ -317,7 +318,26 @@ class BackupPowerCoordinator:
                 self._command_failed_at = None  # the battery reads again
                 if old is None or old.state not in _ON_OFF:
                     self.flow.retry_now()  # back from unavailable: a failed off goes now
+                elif old.state != new.state:
+                    self._ac_moved(new.state == "on")
         self._request_run()
+
+    @callback
+    def _ac_moved(self, on: bool) -> None:
+        """AC switched between on and off: logged when Backup power didn't do it."""
+        now = dt_util.utcnow()
+        cmd = self._ac_cmd
+        if cmd is not None and cmd[0] == on and now <= cmd[1]:
+            self._ac_cmd = None  # ours: logged where it was done
+            return
+        if on:
+            why = "By its app or by hand — or its cloud reporting late"
+        else:
+            why = "By its app, its own AC timeout or by hand — or its cloud reporting late"
+            w = self.flow.armed_window
+            if w is not None and self.flow.state.value in ("armed", "waiting_for_cut"):
+                why += f" · left off for the {hm(w[0])}–{hm(w[1])} outage"
+        self._spawn(self._log(now, f"Battery AC turned {'on' if on else 'off'} — not by Backup power", why, "Battery"))
 
     @callback
     def _heard(self, who: str) -> None:
@@ -538,7 +558,7 @@ class BackupPowerCoordinator:
                         q, on = questions[pending.id], isinstance(a, AcOn)
                         if ok and not on and pending.by is None and pending.result == "off":
                             await self._log(dt_util.utcnow(), *nobody_answered_off_log(
-                                q.kind, self.settings["off_wait_min"]))
+                                q.kind, self.settings["off_wait_min"], q.reason == "removed"))
                         await self._close(pending, q, None if ok else on)
                         pending = None
                 elif isinstance(a, RecordOutage):
@@ -570,6 +590,10 @@ class BackupPowerCoordinator:
             await self._record_no_cut(q)
         if q.kind == "keep":
             await self._log(now, "Power went out", "Asked whether to keep AC on", "Grid")
+        elif q.reason == "removed":
+            w = self.flow.armed_window
+            what = "The planned outage" if w is None else f"The {hm(w[0])}–{hm(w[1])} outage"
+            await self._log(now, "Asked whether to turn AC off", f"{what} was taken off the schedule", "Schedule")
         else:
             await self._log(now, "Asked whether to turn AC off",
                             f"The power is still on {self.settings['off_wait_min']} min after the planned start",
@@ -593,6 +617,7 @@ class BackupPowerCoordinator:
             "started": start, "ended": end, "planned": True, "no_cut": True, "ac_kept_on": False,
             "answered_by": None, "approximate": False, "level_at_start": None, "level_at_end": None,
             "minutes_out": 0, "decision": None, "planned_start": start, "question_id": q.id,
+            **({"removed": True} if q.reason == "removed" else {}),
         })
 
     async def _closed(self, now: datetime, a: CloseQuestion, q: Question) -> None:
@@ -635,6 +660,7 @@ class BackupPowerCoordinator:
         if not s.get("ac_entity"):
             return False
         on_retry = on and self._on_failing
+        self._ac_cmd = (on, dt_util.utcnow() + timedelta(seconds=s["command_verify_s"] * s["command_tries"] + 60))
         res = await battery.command(self.hass, s["ac_entity"], on,
                                     verify_s=s["command_verify_s"], tries=s["command_tries"])
         done = dt_util.utcnow()

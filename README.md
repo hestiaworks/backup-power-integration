@@ -139,11 +139,21 @@ and what they draw now. Settings › What's drawing sets the smallest draw liste
 during an outage (20 W by default); smaller ones fold into one line with Show
 all.
 
+## When the schedule changes
+
+If the provider takes a planned outage off the schedule after the battery's AC
+was turned on for it, Backup power asks at once: "The planned outage was taken
+off the schedule. Turn AC off?", with the same answer time and default as a
+planned outage that didn't come. Put back on the schedule before anyone
+answers, the question goes and the outage is waited for again.
+
 ## The log
 
 Now shows today's log, History the log of the picked period, a heading per
 day. "What mattered" (the default) leaves out schedule reads and fired events;
-"Everything" shows them. Four or more of the same thing in a row fold into one
+"Everything" shows them. AC switched by anything else (the battery's app, its
+own AC timeout, by hand, or its cloud reporting late) is logged as "not by
+Backup power". Four or more of the same thing in a row fold into one
 line with Show each. Now shows at most 10 lines; "Whole day in History" opens
 the rest.
 

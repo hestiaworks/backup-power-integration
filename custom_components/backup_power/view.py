@@ -69,6 +69,17 @@ def to_float(state) -> float | None:
 
 
 
+POWER_IN_FRESH = timedelta(minutes=2)
+
+
+def fresh(st, now: datetime, within: timedelta) -> float | None:
+    """A reading the entity reported within `within` of now; None when older (or none)."""
+    if st is None:
+        return None
+    seen = getattr(st, "last_reported", None) or st.last_updated
+    return to_float(st) if now - seen <= within else None
+
+
 def watts_of(st) -> float | None:
     """A power sensor's reading in W; kW read as watts."""
     w = to_float(st)
@@ -160,6 +171,8 @@ def ask_text(q: Question) -> tuple[str, str]:
     )
     if q.kind == "keep":
         return "Power is out", f"Keep the battery’s AC on? {tail}"
+    if q.reason == "removed":
+        return "The planned outage was taken off the schedule", f"Turn AC off? {tail}"
     return "The planned outage didn’t come", f"Turn AC off? {tail}"
 
 
@@ -187,11 +200,13 @@ def answer_log(a: CloseQuestion, kind: str, off_wait_min: int) -> tuple[str, str
     return "No answer — turning AC off", "As set", "No answer"
 
 
-def nobody_answered_off_log(kind: str, off_wait_min: int) -> tuple[str, str, str]:
+def nobody_answered_off_log(kind: str, off_wait_min: int, removed: bool = False) -> tuple[str, str, str]:
     """The row once AC really went off after an unanswered question."""
     why = (
         "Home Assistant went off with it, as set"
         if kind == "keep"
+        else "The planned outage was taken off the schedule"
+        if removed
         else f"The power was still on {off_wait_min} min after the planned start"
     )
     return "Battery AC turned off — nobody answered", why, "No answer"
@@ -238,7 +253,11 @@ def problems(c: BackupPowerCoordinator, now: datetime, level: float | None, runt
         battery_temp=to_float(state_of(hass, s, "battery_temp_entity")),
         health=to_float(state_of(hass, s, "health_entity")), outlet_on=outlet_on,
         outlet_on_since=local(charger.last_changed) if outlet_on else None,
-        power_in=to_float(state_of(hass, s, "power_in_entity")),
+        # A reading the battery hasn't refreshed lately is stale, not "0 W": its cloud goes quiet for minutes.
+        power_in=fresh(state_of(hass, s, "power_in_entity"), now, POWER_IN_FRESH),
+        level=to_float(state_of(hass, s, "level_entity")),
+        charge_limit=min([x for x in (s.get("charge_stop_at"), to_float(state_of(hass, s, "max_charge_entity")))
+                          if x is not None], default=None),
         outlet_power_on_behavior=power_on_behavior(hass, s),
         # An output power that isn't reporting tells nothing: warn as if there were none.
         load_w=load, load_known=load is not None, ac_idle_since=local(c.ac_idle_since),
@@ -289,7 +308,7 @@ def build_data(c: BackupPowerCoordinator, now: datetime) -> dict[str, Any]:
         "state": c.flow.state.value,
         "state_since": iso(c.flow.since),
         "question": None if q is None else {
-            "id": q.id, "kind": q.kind, "title": ask_text(q)[0], "message": ask_text(q)[1],
+            "id": q.id, "kind": q.kind, "reason": q.reason, "title": ask_text(q)[0], "message": ask_text(q)[1],
             "asked_at": iso(q.asked_at), "deadline": iso(q.deadline), "default": q.default,
         },
         "grid": {"state": r.state, "since": iso(r.since), "undetectable": r.undetectable,

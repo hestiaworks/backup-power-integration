@@ -253,3 +253,12 @@ def test_without_the_output_power_it_warns_as_before_and_says_what_to_pick():
     p = by_key(ctx(ac_timeout="30"))["ac_timeout_on"]
     assert p.title == "Battery’s own AC timeout is on (30 min)"
     assert "pick Output power in Settings › Devices" in p.detail
+
+
+def test_not_charging_is_quiet_at_the_charge_limit():
+    """3 Dec: the battery reached its own 96 % limit and stopped; the outlet was still on."""
+    on = dict(outlet_on=True, outlet_on_since=NOW - timedelta(minutes=10), power_in=0)
+    keys = lambda c: {p.key for p in evaluate(c)}
+    assert "charger_not_charging" in keys(ctx(**on, level=80, charge_limit=95))
+    assert "charger_not_charging" not in keys(ctx(**on, level=94, charge_limit=95))
+    assert "charger_not_charging" not in keys(ctx(**on, level=96, charge_limit=95))

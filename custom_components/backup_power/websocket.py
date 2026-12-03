@@ -112,7 +112,7 @@ def _when(value: str, end: bool) -> datetime:
 
 def _kind(rec: dict) -> str:
     if rec.get("no_cut"):
-        return "no_cut"
+        return "removed" if rec.get("removed") else "no_cut"
     return "planned" if rec.get("planned") else "unplanned"
 
 

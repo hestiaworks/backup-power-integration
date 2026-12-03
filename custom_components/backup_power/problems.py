@@ -89,6 +89,10 @@ class ProblemContext:
     ac_idle_since: datetime | None = None
     # When Backup power itself turns AC off with the grid still there; None when nothing will (no limit).
     planned_off_at: datetime | None = None
+    # The battery's level, and where charging ends: Backup power's stop level or the battery's own limit,
+    # whichever is lower. Near it, a battery that takes nothing has simply finished.
+    level: float | None = None
+    charge_limit: float | None = None
 
 
 def _hm(t: datetime) -> str:
@@ -248,6 +252,7 @@ def evaluate(ctx: ProblemContext) -> list[Problem]:
         and now - ctx.outlet_on_since >= NOT_CHARGING_AFTER
         and ctx.power_in is not None
         and ctx.power_in < NOT_CHARGING_BELOW_W
+        and not (ctx.level is not None and ctx.charge_limit is not None and ctx.level >= ctx.charge_limit - 1)
     ):
         mins = (now - ctx.outlet_on_since).total_seconds() / 60
         add(

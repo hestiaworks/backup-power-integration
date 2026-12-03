@@ -66,6 +66,7 @@ class Question:
     asked_at: datetime
     deadline: datetime
     default: Answer
+    reason: str = "no_cut"  # an "off" question: "no_cut" (the cut didn't come) or "removed" (taken off the schedule)
 
 
 @dataclass
@@ -443,6 +444,7 @@ class Flow:
                 "asked_at": q.asked_at.isoformat(),
                 "deadline": q.deadline.isoformat(),
                 "default": q.default,
+                "reason": q.reason,
             },
             "note": None
             if n is None
@@ -517,6 +519,21 @@ class Flow:
                     self.question = None
                 self._window_done()
                 self._go(State.STANDBY, now)
+                return acts
+        if self.settings.use_schedule and self._armed is not None:
+            listed = any(w.start.isoformat() == self._armed[0] for w in windows)
+            q = self.question
+            if (st in (State.ARMED, State.WAITING_FOR_CUT) and not listed and ac_on is True
+                    and self._keep_until is None and not self._on_failed):
+                # taken off the schedule: asked now, as there is no planned start left to wait for
+                acts.append(self._ask(now, "off", "removed"))
+                return acts
+            if st is State.ASKING_OFF and q is not None and q.reason == "removed" and listed:
+                # put back on the schedule: the question goes and the window is waited for again
+                acts.append(CloseQuestion(q.id, "cancelled", None))
+                self.question = None
+                start, _ = self._armed_times()
+                self._go(State.ARMED if now < start else State.WAITING_FOR_CUT, now)
                 return acts
         start, end = self._armed_times()
         if st is State.ARMED and start is not None and now >= start:
@@ -671,7 +688,7 @@ class Flow:
 
     # --- questions --------------------------------------------------------------
 
-    def _ask(self, now: datetime, kind: Literal["keep", "off"]) -> Ask:
+    def _ask(self, now: datetime, kind: Literal["keep", "off"], reason: str = "no_cut") -> Ask:
         s = self.settings
         minutes, default = (
             (s.keep_answer_min, s.keep_default) if kind == "keep" else (s.off_answer_min, s.off_default)
@@ -682,6 +699,7 @@ class Flow:
             asked_at=now,
             deadline=now + timedelta(minutes=minutes),
             default=default,
+            reason=reason,
         )
         self._go(State.ASKING_KEEP if kind == "keep" else State.ASKING_OFF, now)
         return Ask(self.question)
@@ -713,7 +731,10 @@ class Flow:
             self._go(State.WAITING_FOR_CUT, now)
             return acts
         _, end = self._armed_times()
-        self._window_done()
+        if q.reason == "removed":
+            self._armed = None  # not done: put back on the schedule later, it is armed again
+        else:
+            self._window_done()
         self._go(State.STANDBY, now)
         self._off_qid, self._off_by = q.id, by
         acts += self._ac_off("no_cut")
@@ -797,7 +818,7 @@ class Flow:
         q = snap.get("question")
         if q:
             self.question = Question(
-                q["id"], q["kind"], _dt(q["asked_at"]), _dt(q["deadline"]), q["default"]
+                q["id"], q["kind"], _dt(q["asked_at"]), _dt(q["deadline"]), q["default"], q.get("reason", "no_cut")
             )
         n = snap.get("note")
         if n:
