@@ -5,7 +5,9 @@ from __future__ import annotations
 from datetime import timedelta
 
 from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
 
+from custom_components.backup_power import view
 from custom_components.backup_power.problems import PROBLEM_KEYS
 
 from .test_coordinator import AC, GRID, T0, Switches, advance, at_t0, house, notify, start, storage  # noqa: F401
@@ -116,3 +118,46 @@ async def test_wont_last_name_and_entity_id(hass, hass_storage, at_t0, notify):
     await start(hass, at_t0)
     st = hass.states.get("binary_sensor.backup_power_wont_last")
     assert st is not None and st.name == "Backup power Won’t last"
+
+
+async def test_state_attributes_for_panels(hass, hass_storage, at_t0, notify):
+    from custom_components.backup_power.volyn import Window
+    from .test_coordinator import ADDRESS, fetched
+
+    freezer = at_t0
+    await hass.config.async_set_time_zone("Europe/Kyiv")  # the test default is US/Pacific
+    w = Window(T0 + timedelta(minutes=30), T0 + timedelta(hours=3), frozenset({"2.1"}))
+    storage(hass_storage, {**ADDRESS, "power_in_entity": "sensor.power_in", "power_out_entity": "sensor.power_out"})
+    Switches(hass)
+    house(hass)
+    hass.states.async_set("sensor.power_in", "0")
+    hass.states.async_set("sensor.power_out", "310")
+    entry, c = await start(hass, freezer, fetched([w]))
+    await advance(hass, freezer, 150)
+    attrs = hass.states.get("sensor.backup_power_state").attributes
+    assert attrs["grid"] == "present" and attrs["off_since"] is None and attrs["planned_window"] is None
+    assert attrs["actual_today"] == [] and attrs["charging"] is False and attrs["power_out_w"] == 310
+    assert attrs["battery_level"] == 80 and attrs["ac_on"] is False and attrs["problems"] == len(c.data["problems"])
+    # a cut that began yesterday and ended today, and one that ended long ago: only the first overlaps today
+    day = dt_util.start_of_local_day(T0)
+    await c.history.add_outage({"started": day - timedelta(hours=2), "ended": day + timedelta(hours=1),
+                                "planned": False, "minutes_out": 180, "ac_kept_on": True})
+    await c.history.add_outage({"started": day - timedelta(days=1), "ended": day - timedelta(days=1, hours=-1),
+                                "planned": False, "minutes_out": 60, "ac_kept_on": True})
+    await advance(hass, freezer, 18 * 60)
+    await advance(hass, freezer, 11 * 60)
+    hass.states.async_set(GRID, "unavailable")
+    hass.states.async_set("sensor.power_in", "120")
+    await advance(hass, freezer, 45)
+    attrs = hass.states.get("sensor.backup_power_state").attributes
+    assert attrs["grid"] == "lost" and attrs["off_since"].endswith("+02:00")
+    assert attrs["planned_window"] == {"start": view.iso(w.start), "end": view.iso(w.end)}
+    assert attrs["charging"] is True
+    assert attrs["problems"] == len(c.data["problems"]) and "ac_on" in attrs
+    first, last = attrs["actual_today"][0], attrs["actual_today"][-1]
+    assert len(attrs["actual_today"]) == 2
+    assert first == {"start": view.iso(day - timedelta(hours=2)), "end": view.iso(day + timedelta(hours=1))}
+    assert last == {"start": attrs["off_since"], "end": None}
+    hass.states.async_set("sensor.power_in", "unknown")
+    await advance(hass, freezer, 15)
+    assert hass.states.get("sensor.backup_power_state").attributes["charging"] is None

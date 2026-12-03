@@ -34,7 +34,16 @@ class StateSensor(BackupPowerEntity, SensorEntity):
 
     @property
     def extra_state_attributes(self):
-        attrs: dict = {}
+        grid, battery = self.data.get("grid") or {}, self.data.get("battery") or {}
+        power_in, runtime = battery.get("power_in"), battery.get("runtime_min")
+        attrs: dict = {
+            "grid": grid.get("state") or "unknown", "off_since": grid.get("outage_since"),
+            "planned_window": self.data.get("planned_window"), "battery_level": battery.get("level"),
+            "charging": None if power_in is None else power_in > 0,
+            "runtime_min": None if runtime is None else round(runtime), "problems": len(self.data.get("problems") or []),
+            "ac_on": battery.get("ac_on"), "power_out_w": battery.get("power_out"),
+            "actual_today": self.data.get("actual_today") or [],
+        }
         q = self.data.get("question")
         if q:
             attrs.update(question_id=q["id"], kind=q["kind"], title=q["title"], message=q["message"],

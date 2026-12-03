@@ -260,6 +260,14 @@ def build_data(c: BackupPowerCoordinator, now: datetime) -> dict[str, Any]:
     conn, timeout = state_of(hass, s, "connection_entity"), state_of(hass, s, "ac_timeout_entity")
     nxt = c.next_window(now)
     stale_since = c.schedule_stale_since(now)
+    note = c.flow.note
+    planned = next((w for w in windows if r.state == "lost" and note is not None and w.start == note.planned_start), None)
+    # cuts that overlap today, one that began yesterday included; the one still running has no end yet
+    actual_today = [{"start": iso(o["started"]), "end": iso(o["ended"])}
+                    for o in real_outages(c.history.outages(day - timedelta(days=2), now + timedelta(minutes=1)))
+                    if o["ended"] > day]
+    if r.state == "lost":
+        actual_today.append({"start": iso(r.since), "end": None})
     return {
         "configured": all(s.get(k) for k in REQUIRED),
         "state": c.flow.state.value,
@@ -270,6 +278,8 @@ def build_data(c: BackupPowerCoordinator, now: datetime) -> dict[str, Any]:
         },
         "grid": {"state": r.state, "since": iso(r.since), "undetectable": r.undetectable,
                  "outage": r.state == "lost", "outage_since": iso(r.since) if r.state == "lost" else None},
+        "planned_window": None if planned is None else {"start": iso(planned.start), "end": iso(planned.end)},
+        "actual_today": actual_today,
         "note": c.store.note,
         "battery": {
             "level": level, "ac_on": ac, "runtime_min": runtime,
