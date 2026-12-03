@@ -180,7 +180,7 @@ async def test_log_keeps_why(hass, hass_storage):
 
 
 async def test_the_old_show_on_now_switch_is_dropped(hass, hass_storage):
-    # 0.3.0 had "Show what's drawing on Now"; 0.4.1 makes it a tab of its own.
+    # 0.3.0 had "Show what's drawing on Now"; 0.4.0 makes it a tab of its own.
     hass_storage["backup_power"] = {
         "version": 1, "key": "backup_power", "data": {"settings": {"drawing_show": False, "drawing_min_w": 40}},
     }
