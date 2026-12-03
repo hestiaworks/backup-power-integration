@@ -214,7 +214,10 @@ def problems(c: BackupPowerCoordinator, now: datetime, level: float | None, runt
     timeout = state_of(hass, s, "ac_timeout_entity")
     w = c.next_window(now)
     # Since when AC has been on with almost nothing drawn: the only time the battery's own timeout can fire.
-    load = to_float(state_of(hass, s, "power_out_entity"))
+    out_state = state_of(hass, s, "power_out_entity")
+    load = to_float(out_state)
+    if load is not None and str(out_state.attributes.get("unit_of_measurement") or "").lower() == "kw":
+        load *= 1000
     if switch_of(hass, s, "ac_entity") and load is not None and load < AC_IDLE_BELOW_W:
         c.ac_idle_since = c.ac_idle_since or now
     else:
@@ -232,8 +235,9 @@ def problems(c: BackupPowerCoordinator, now: datetime, level: float | None, runt
         outlet_on_since=local(charger.last_changed) if outlet_on else None,
         power_in=to_float(state_of(hass, s, "power_in_entity")),
         outlet_power_on_behavior=power_on_behavior(hass, s),
-        load_w=load, load_known=bool(s.get("power_out_entity")), ac_idle_since=local(c.ac_idle_since),
-        on_with_grid_max_min=s["lead_min"] + s["off_wait_min"] + s["off_answer_min"],
+        # An output power that isn't reporting tells nothing: warn as if there were none.
+        load_w=load, load_known=load is not None, ac_idle_since=local(c.ac_idle_since),
+        planned_off_at=local(c.flow.planned_off_at()),
         charging_until=local(now + timedelta(minutes=ttf)) if ttf else None,
         answer_timeout_min=s["keep_answer_min"],
         power_back_at=local(outages[-1]["ended"]) if outages else None,

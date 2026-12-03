@@ -758,6 +758,20 @@ class Flow:
         start, end = self._armed_times()
         return None if start is None else (start, end)
 
+    def planned_off_at(self) -> datetime | None:
+        """When this flow itself will turn AC off with the grid still there, if nobody answers; None when it won't.
+
+        Only a planned cut that doesn't come has such an end: asked at start + wait, off at the answer deadline
+        when no answer means off. "Keep on", an outage that ended with AC left on, and AC on by hand have none.
+        """
+        s = self.settings
+        if self.state is State.ASKING_OFF and self.question is not None:
+            return self.question.deadline if self.question.default == "off" else None
+        if self.state in (State.ARMED, State.WAITING_FOR_CUT) and self._keep_until is None and s.off_default == "off":
+            start, _ = self._armed_times()
+            return None if start is None else start + timedelta(minutes=s.no_cut_wait_min + s.off_answer_min)
+        return None
+
     def _armed_times(self) -> tuple[datetime | None, datetime | None]:
         if self._armed is None:
             return None, None

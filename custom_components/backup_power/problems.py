@@ -87,8 +87,8 @@ class ProblemContext:
     # Whether the AC output's power is known at all, and since when AC has been on drawing under AC_IDLE_BELOW_W.
     load_known: bool = False
     ac_idle_since: datetime | None = None
-    # The longest Backup power itself keeps AC on while the grid is there: lead + ask-after + answer wait.
-    on_with_grid_max_min: float | None = None
+    # When Backup power itself turns AC off with the grid still there; None when nothing will (no limit).
+    planned_off_at: datetime | None = None
 
 
 def _hm(t: datetime) -> str:
@@ -184,7 +184,7 @@ def evaluate(ctx: ProblemContext) -> list[Problem]:
                 f"Battery’s own AC timeout is on ({shown})",
                 f"The battery turns AC off by itself when little is drawn for {shown} "
                 "— it could do that during an outage, whatever you answered. "
-                "Set AC timeout to Never on the battery, or pick the AC output power in Settings › Devices "
+                "Set AC timeout to Never on the battery, or pick Output power in Settings › Devices "
                 "so this shows only when the line really goes quiet.",
             )
         else:
@@ -193,8 +193,10 @@ def evaluate(ctx: ProblemContext) -> list[Problem]:
             minutes = timeout_minutes(t)
             quiet = ctx.ac_idle_since is not None and ctx.now - ctx.ac_idle_since >= AC_IDLE_WARN_AFTER
             outage = ctx.grid.state == "lost"
-            sooner = minutes is None or (ctx.on_with_grid_max_min is not None and minutes < ctx.on_with_grid_max_min)
-            if quiet and (outage or sooner):
+            # With the grid there, the battery is beaten to it only when Backup power turns AC off first.
+            beaten = (not outage and minutes is not None and ctx.planned_off_at is not None
+                      and ctx.ac_idle_since + timedelta(minutes=minutes) > ctx.planned_off_at)
+            if quiet and not beaten:
                 add(
                     "ac_timeout_on",
                     "warning",

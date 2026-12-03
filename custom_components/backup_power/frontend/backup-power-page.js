@@ -2681,7 +2681,7 @@ class BackupPowerPage extends HTMLElement {
         on ? "Can turn AC off by itself · see Problems"
           : t == null || ["unavailable", "unknown"].includes(t) ? "Not reporting"
             : ["never", "0", "off"].includes(String(t).trim().toLowerCase()) ? "Never turns AC off by itself"
-              : "Only when nothing is drawn from AC · not a risk now", on);
+              : `Only after ${Number.isFinite(n) ? `${n} min` : String(t)} with nothing drawn from AC`, on);
     }
     if (s.connection_entity || s.ac_entity) {
       cell("Connection", b.reachable ? "Online" : "Offline", "", b.last_seen ? `Last update ${this._hm(T(b.last_seen))} · about every minute` : b.reachable ? "" : `Not reachable since ${this._hm(T(b.unreachable_since))}`);

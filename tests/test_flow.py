@@ -1070,3 +1070,19 @@ def test_on_failed_cleared_when_grid_lost():
     assert f.on_retrying
     f.step(m(126), lost(m(125.5)), False, 80.0, [W])
     assert not f.on_retrying
+
+
+def test_planned_off_at_is_when_a_cut_that_does_not_come_ends_ac():
+    f = armed_flow()
+    assert f.planned_off_at() == m(160)        # start 120 + ask after 30 + answer wait 10
+    f.step(m(150), present(), True, 80.0, [W])
+    assert f.state is State.ASKING_OFF and f.planned_off_at() == m(160)
+
+
+def test_no_planned_off_when_nothing_will_turn_ac_off():
+    assert Flow(FlowSettings()).planned_off_at() is None   # standby: after an outage, or AC on by hand
+    f = armed_flow()
+    f.step(m(150), present(), True, 80.0, [W])
+    f.answer(m(151), f.question.id, "keep", "Alex")
+    assert f.planned_off_at() is None                       # "Keep on"
+    assert armed_flow(FlowSettings(off_default="keep")).planned_off_at() is None   # no answer keeps it on
