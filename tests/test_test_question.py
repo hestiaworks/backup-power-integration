@@ -169,3 +169,72 @@ async def test_nobody_to_ask_is_refused(hass, hass_storage, at_t0, notify, hass_
     res = await ask(await hass_ws_client(hass), 1, "test_question")
     assert not res["success"] and res["error"]["code"] == "nobody"
     assert c.data["test"]["status"] == "idle"
+
+
+# --- panels with buttons (nspanel_companion with clear_notification) ------------------------------
+
+
+def new_panels(hass):
+    return (async_mock_service(hass, "nspanel_companion", "notify"),
+            async_mock_service(hass, "nspanel_companion", "clear_notification"))
+
+
+def press_panel(hass, tag, action, name="Kitchen panel"):
+    hass.bus.async_fire("nspanel_companion_notification_action",
+                        {"tag": tag, "action": action, "notification_id": "n1", "panel_id": "p1",
+                         "panel_name": name, "device_id": "d1"})
+
+
+async def test_the_test_question_goes_to_panels_with_buttons(hass, hass_storage, at_t0, notify, hass_ws_client):
+    panel, clear = new_panels(hass)
+    sw, c = await ready(hass, hass_storage, at_t0, {"ask_panels": True})
+    client = await hass_ws_client(hass)
+    assert (await ask(client, 1, "test_question"))["success"]
+    qid = qid_of(notify)
+    d = panel[-1].data
+    assert d["tag"] == f"backup_power_{qid}" and qid.startswith("test-") and "device_id" not in d
+    assert d["message"] == MESSAGE and [a["action"] for a in d["actions"]] == ["KEEP", "OFF"]
+    assert (await ask(client, 2, "test_question/cancel"))["success"]
+    assert clear[-1].data == {"tag": f"backup_power_{qid}", "result": "Test question cancelled"}
+    assert sw.calls == []
+
+
+async def test_a_panel_answers_the_test_question_once(hass, hass_storage, at_t0, notify):
+    panel, clear = new_panels(hass)
+    sw, c = await ready(hass, hass_storage, at_t0, {"ask_panels": True}, ac="on")
+    await c.send_test()
+    qid = qid_of(notify)
+    assert panel[-1].data["tag"] == f"backup_power_{qid}"
+    press_panel(hass, f"backup_power_{qid}", "OFF")
+    await hass.async_block_till_done(wait_background_tasks=True)
+    t = c.data["test"]
+    assert t["status"] == "answered" and t["answer"] == "off" and t["answered_by"] == "Kitchen panel"
+    assert clear[-1].data == {"tag": f"backup_power_{qid}", "result": "Test answered on Kitchen panel · Turn off"}
+    clears = len(clear)
+    press_panel(hass, f"backup_power_{qid}", "KEEP", name="Hall panel")  # a late answer does nothing
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert c.data["test"]["answer"] == "off" and len(clear) == clears
+    assert sw.calls == [] and c.flow.question is None
+
+
+async def test_a_panel_answers_only_the_open_question(hass, hass_storage, at_t0, notify):
+    panel, clear = new_panels(hass)
+    entry, c = await _asking(hass, hass_storage, at_t0, {"ask_panels": True})
+    q = c.data["question"]
+    assert q["kind"] == "keep" and panel[-1].data["tag"] == f"backup_power_{q['id']}"
+    log_before = list(c.data["log"])
+    for tag, action in (("backup_power_keep-1", "OFF"),          # an older question
+                        (f"backup_power_{q['id']}", "MAYBE"),    # not a button we sent
+                        (f"washer_{q['id']}", "OFF")):           # someone else's question
+        press_panel(hass, tag, action)
+        await hass.async_block_till_done(wait_background_tasks=True)
+    assert c.data["question"] is not None and c.data["state"] == "asking_keep" and clear == []
+    assert c.data["log"] == log_before
+    press_panel(hass, f"backup_power_{q['id']}", "KEEP")
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert c.data["question"] is None
+    assert clear[-1].data == {"tag": f"backup_power_{q['id']}", "result": "Kept on — answered on Kitchen panel"}
+    state, log, clears = c.data["state"], list(c.data["log"]), len(clear)
+    press_panel(hass, f"backup_power_{q['id']}", "OFF", name="Hall panel")  # the question is closed
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert c.data["state"] == state and c.data["log"] == log and len(clear) == clears

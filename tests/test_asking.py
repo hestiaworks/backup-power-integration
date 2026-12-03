@@ -233,3 +233,134 @@ async def test_only_the_chosen_panels_are_asked(hass: HomeAssistant):
     panel.clear()
     await asker.ask(q(), "t", "m", targets(phones=[], ha=False, panel_devices=[]))
     assert panel == []
+
+
+# --- the new panel integration: buttons, a countdown, a tag --------------------------------------
+
+
+def new_panels(hass):
+    """nspanel_companion with clear_notification: questions get buttons; returns (notify, clear) calls."""
+    return (async_mock_service(hass, "nspanel_companion", "notify"),
+            async_mock_service(hass, "nspanel_companion", "clear_notification"))
+
+
+async def test_new_integration_gets_buttons_countdown_and_tag(hass: HomeAssistant):
+    await hass.config.async_set_time_zone("Europe/Kyiv")  # the test default is US/Pacific
+    panel, _ = new_panels(hass)
+    asker, _ = await make(hass)
+    await asker.ask(q("keep"), "Power is out", "Keep AC on?", targets(phones=[], ha=False))
+    d = panel[0].data
+    assert d["tag"] == "backup_power_q1" and "device_id" not in d and d["message"] == "Keep AC on?"
+    assert d["title"] == "Power is out" and d["importance"] == "important"
+    assert d["actions"] == [{"action": "KEEP", "title": "Keep on", "style": "primary"},
+                            {"action": "OFF", "title": "Turn off", "style": "destructive"}]
+    assert d["countdown"] == {"until": "2026-12-02T18:05:00+02:00", "label": "AC turns off in"}
+
+
+async def test_off_question_buttons_on_panels(hass: HomeAssistant):
+    panel, _ = new_panels(hass)
+    asker, _ = await make(hass)
+    await asker.ask(q("off"), "t", "Turn AC off?", targets(phones=[], ha=False))
+    assert panel[0].data["actions"] == [{"action": "KEEP", "title": "Keep on", "style": "normal"},
+                                        {"action": "OFF", "title": "Turn off now", "style": "destructive"}]
+
+
+async def test_countdown_label_when_no_answer_keeps_ac_on(hass: HomeAssistant):
+    panel, _ = new_panels(hass)
+    asker, _ = await make(hass)
+    await asker.ask(Question("off-1", "off", T0, T0 + timedelta(minutes=5), "keep"), "t", "m",
+                    targets(phones=[], ha=False))
+    assert panel[0].data["countdown"]["label"] == "Answer within"
+
+
+async def test_countdown_until_has_no_fraction_of_a_second(hass: HomeAssistant):
+    panel, _ = new_panels(hass)
+    asker, _ = await make(hass)
+    late = T0 + timedelta(minutes=5, microseconds=123456)
+    await asker.ask(Question("q1", "keep", T0, late, "off"), "t", "m", targets(phones=[], ha=False))
+    until = datetime.fromisoformat(panel[0].data["countdown"]["until"])
+    assert until.microsecond == 0 and until.utcoffset() is not None and until == late.replace(microsecond=0)
+
+
+async def test_only_these_panels(hass: HomeAssistant):
+    panel, _ = new_panels(hass)
+    kitchen, hall = add_panels(hass, "kitchen", "hall")
+    asker, _ = await make(hass)
+    await asker.ask(q(), "t", "m", targets(phones=[], ha=False, panel_devices=[hall]))
+    assert panel[0].data["device_id"] == [hall] and panel[0].data["actions"]
+    panel.clear()
+    await asker.ask(q(), "t", "m", targets(phones=[], ha=False, panel_devices=[]))
+    assert panel == []  # an empty target would reach every panel
+    await asker.ask(q(), "t", "m", targets(phones=[], ha=False, panel_devices=["removed-panel"]))
+    assert panel == []
+
+
+async def test_panels_unticked_are_not_asked(hass: HomeAssistant):
+    panel, _ = new_panels(hass)
+    asker, _ = await make(hass)
+    await asker.ask(q(), "t", "m", targets(phones=[], ha=False, panels=False))
+    assert panel == []
+
+
+async def test_close_clears_by_tag_without_a_target(hass: HomeAssistant):
+    async_mock_service(hass, "notify", "mobile_app_iphone")
+    panel, clear = new_panels(hass)
+    add_panels(hass, "kitchen")
+    asker, _ = await make(hass)
+    await asker.close(q(), "Kept on — answered on iPhone", targets())
+    assert [c.data for c in clear] == [{"tag": "backup_power_q1", "result": "Kept on — answered on iPhone"}]
+    assert panel == []
+
+
+async def test_close_result_fits_the_panel(hass: HomeAssistant):
+    _, clear = new_panels(hass)
+    asker, _ = await make(hass)
+    await asker.close(q(), "x" * 200, targets(phones=[], ha=False))
+    assert len(clear[0].data["result"]) == 120
+
+
+async def test_notice_goes_to_the_chosen_panels_plain(hass: HomeAssistant):
+    panel, _ = new_panels(hass)
+    kitchen, hall = add_panels(hass, "kitchen", "hall")
+    asker, _ = await make(hass)
+    await asker.notice("t", "hello", targets(phones=[], ha=False, panel_devices=[kitchen]))
+    d = panel[0].data
+    assert d["device_id"] == [kitchen] and d["importance"] == "normal" and "actions" not in d
+
+
+def press_panel(hass, tag, action, name="Kitchen panel"):
+    hass.bus.async_fire("nspanel_companion_notification_action",
+                        {"tag": tag, "action": action, "notification_id": "n1", "panel_id": "p1",
+                         "panel_name": name, "device_id": "d1"})
+
+
+async def test_a_panel_answer_reaches_on_answer(hass: HomeAssistant):
+    asker, answers = await make(hass)
+    press_panel(hass, "backup_power_q1", "OFF")
+    await hass.async_block_till_done()
+    assert answers == [("q1", "off", "Kitchen panel")]
+    press_panel(hass, "backup_power_keep-1796", "KEEP", name="")
+    await hass.async_block_till_done()
+    assert answers[1:] == [("keep-1796", "keep", "panel")]
+
+
+async def test_other_tags_are_not_ours(hass: HomeAssistant):
+    asker, answers = await make(hass)
+    press_panel(hass, "washer_1", "OFF")
+    press_panel(hass, "backup_power_", "OFF")
+    press_panel(hass, "backup_power_q1", "MAYBE")
+    hass.bus.async_fire("nspanel_companion_notification_action", {"action": "OFF"})
+    await hass.async_block_till_done()
+    assert answers == []
+
+
+async def test_panel_listener_starts_once_and_stops(hass: HomeAssistant):
+    asker, answers = await make(hass)
+    asker.async_start()  # a second start does not listen twice
+    press_panel(hass, "backup_power_q1", "KEEP")
+    await hass.async_block_till_done()
+    assert answers == [("q1", "keep", "Kitchen panel")]
+    asker.async_stop()
+    press_panel(hass, "backup_power_q2", "KEEP")
+    await hass.async_block_till_done()
+    assert len(answers) == 1
