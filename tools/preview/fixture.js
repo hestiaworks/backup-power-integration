@@ -100,6 +100,7 @@
       answered_by: TEST === "answered" ? "Alex’s iPhone" : null, answer: TEST === "answered" ? "keep" : null,
       answered_at: TEST === "answered" ? iso(now - min) : null,
       ...(TEST === "cancelled" ? { reason: "A real question was asked" } : {}),
+      ...(TEST === "waiting" ? { question_id: "test_1", deadline: iso(now + 8 * min) } : {}),
     },
     diagnostics: { ha_off_gap_min: 147, lines: ["Home Assistant was off 147 min"], started_at: iso(at(today, 11, 34)), booted: true, clean_stop: false, last_seen: iso(at(today, 9, 12)) },
   };
@@ -184,7 +185,7 @@
     cycles_entity: "sensor.delta_2_max_cycles", power_in_entity: "sensor.delta_2_max_total_in_power", power_out_entity: "sensor.delta_2_max_total_out_power",
     time_to_full_entity: null, time_left_entity: null, max_charge_entity: "number.delta_2_max_max_charge_level", min_discharge_entity: "number.delta_2_max_min_discharge_level",
     ac_timeout_entity: "select.delta_2_max_ac_timeout", connection_entity: "sensor.delta_2_max_status",
-    phones: ["mobile_app_iphone_taras"], ask_ha: true, ask_keep: true, manage_charging: true, ask_panels: true, panels: "all", critical_keep: true, capacity_wh: 2048,
+    phones: ["mobile_app_iphone_taras"], ask_ha: true, ask_keep: true, manage_charging: true, ask_panels: true, panels: "all", phone_alert: "time_sensitive", capacity_wh: 2048,
   };
   if (STATE === "unconfigured") for (const k of Object.keys(settings)) if (k.endsWith("_entity")) settings[k] = null;
   const st = (id, name, state, attrs = {}) => [id, { entity_id: id, state, attributes: { friendly_name: name, ...attrs }, last_changed: iso(now - 3 * hour) }];
@@ -222,7 +223,8 @@
     "backup_power/answer": () => ({ ok: true }),
     "backup_power/test_question": () => {
       if (data.question) throw { code: "question_open", message: "A real question is open — answer that first." };
-      data.test = { status: "waiting", sent_at: iso(Math.floor(Date.now() / 1000)), answered_by: null, answer: null, answered_at: null };
+      data.test = { status: "waiting", sent_at: iso(Math.floor(Date.now() / 1000)), answered_by: null, answer: null, answered_at: null,
+        question_id: "test_2", deadline: iso(Math.floor(Date.now() / 1000) + 600) };
       return { ok: true, test: data.test };
     },
     "backup_power/test_question/cancel": () => { data.test = { status: "idle", sent_at: null, answered_by: null, answer: null, answered_at: null }; return { ok: true }; },

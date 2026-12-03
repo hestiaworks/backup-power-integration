@@ -45,7 +45,7 @@ def default_settings() -> dict[str, Any]:
     for key in _DEVICE_ENTITIES + _DETAIL_ENTITIES:
         settings[key] = None
     settings.update(
-        phones=[], ask_ha=True, ask_panels=True, panels="all", critical_keep=True, capacity_wh=None
+        phones=[], ask_ha=True, ask_panels=True, panels="all", phone_alert="time_sensitive", capacity_wh=None
     )
     return settings
 
@@ -85,7 +85,10 @@ class BackupPowerStore:
 
     async def async_load(self) -> None:
         data = await self._store.async_load() or {}
-        self.settings = {**default_settings(), **(data.get("settings") or {})}
+        saved = dict(data.get("settings") or {})
+        # Replaced by phone_alert in 0.2.0; the owner chose time-sensitive for existing installs too.
+        saved.pop("critical_keep", None)
+        self.settings = {**default_settings(), **saved}
         self.flow = data.get("flow")
         self.charging = data.get("charging")
         self.schedule = data.get("schedule")

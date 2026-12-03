@@ -179,7 +179,7 @@ class BackupPowerCoordinator:
         if chosen != "all":  # a panel removed since it was ticked drops out here; the saved choice is not rewritten
             present = {d.id for d in panel_devices(self.hass)}
             chosen = [p for p in chosen if p in present]
-        return AskTargets(list(s["phones"]), bool(s["ask_ha"]), bool(s["ask_panels"]), bool(s["critical_keep"]),
+        return AskTargets(list(s["phones"]), bool(s["ask_ha"]), bool(s["ask_panels"]), s["phone_alert"],
                           None if chosen == "all" else chosen)
 
     def _address(self) -> Address | None:
@@ -778,7 +778,8 @@ class BackupPowerCoordinator:
             now = dt_util.utcnow()
             q = Question(f"{TEST_PREFIX}{int(now.timestamp())}", "keep", now, now + TEST_TTL, "off")
             self._test_q, self._test_targets = q, targets
-            self._set_test(status="waiting", sent_at=iso(now))
+            # Its id and deadline let the Now page show it and answer it, as it does a real question.
+            self._set_test(status="waiting", sent_at=iso(now), question_id=q.id, deadline=iso(q.deadline))
         send = self._test_send = asyncio.ensure_future(
             self.asker.ask(q, TEST_TITLE, TEST_MESSAGE, targets, notification_id=TEST_NOTIFICATION,
                            countdown_label="Answer within"))  # nothing is switched, whatever the default

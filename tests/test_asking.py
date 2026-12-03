@@ -58,22 +58,39 @@ async def test_off_question_action_order(hass: HomeAssistant):
         {"action": "BACKUP_POWER_OFF_q1", "title": "Turn off now"},
         {"action": "BACKUP_POWER_KEEP_q1", "title": "Keep on"},
     ]
-    assert "push" not in data and "channel" not in data
+    assert data["push"] == {"interruption-level": "time-sensitive"} and "channel" not in data
 
 
-async def test_keep_question_is_critical(hass: HomeAssistant):
+async def test_phone_alert_is_time_sensitive_by_default_for_both_questions(hass: HomeAssistant):
     notify = async_mock_service(hass, "notify", "mobile_app_iphone")
     asker, _ = await make(hass)
-    await asker.ask(q("keep"), "t", "m", targets(ha=False, panels=False))
+    for kind in ("keep", "off"):
+        notify.clear()
+        await asker.ask(q(kind), "t", "m", targets(ha=False, panels=False))
+        data = notify[0].data["data"]
+        assert data["push"] == {"interruption-level": "time-sensitive"}, kind
+        assert "channel" not in data, kind
+
+
+async def test_critical_phone_alert_sounds_through_mute(hass: HomeAssistant):
+    notify = async_mock_service(hass, "notify", "mobile_app_iphone")
+    asker, _ = await make(hass)
+    await asker.ask(q("keep"), "t", "m", targets(ha=False, panels=False, phone_alert="critical"))
     data = notify[0].data["data"]
     assert data["push"] == {
         "interruption-level": "critical",
         "sound": {"name": "default", "critical": 1, "volume": 1.0},
     }
     assert data["channel"] == "alarm_stream"
-    notify.clear()
-    await asker.ask(q("keep"), "t", "m", targets(ha=False, panels=False, critical_keep=False))
-    assert "push" not in notify[0].data["data"]
+
+
+async def test_normal_phone_alert_is_an_ordinary_notification(hass: HomeAssistant):
+    notify = async_mock_service(hass, "notify", "mobile_app_iphone")
+    asker, _ = await make(hass)
+    await asker.ask(q("off"), "t", "m", targets(ha=False, panels=False, phone_alert="normal"))
+    data = notify[0].data["data"]
+    assert data["push"] == {"interruption-level": "active"}
+    assert "channel" not in data
 
 
 async def test_ask_creates_persistent_notification(hass: HomeAssistant):

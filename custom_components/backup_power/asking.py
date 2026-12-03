@@ -37,8 +37,23 @@ class AskTargets:
     phones: list[str]
     ha: bool
     panels: bool
-    critical_keep: bool = True
+    phone_alert: str = "time_sensitive"  # one of PHONE_ALERTS
     panel_devices: list[str] | None = None  # None: every panel; else only these device ids
+
+
+#: How a question reaches a phone. Critical sounds at full volume through mute and Focus;
+#: time-sensitive gets through Focus at the phone's own volume; normal is an ordinary notification.
+PHONE_ALERTS = ("time_sensitive", "critical", "normal")
+_INTERRUPTION = {"time_sensitive": "time-sensitive", "critical": "critical", "normal": "active"}
+
+
+def _phone_alert(level: str) -> dict[str, Any]:
+    """The push fields for a level; only critical uses Android's alarm channel."""
+    if level == "critical":
+        return {"push": {"interruption-level": "critical",
+                         "sound": {"name": "default", "critical": 1, "volume": 1.0}},
+                "channel": "alarm_stream"}
+    return {"push": {"interruption-level": _INTERRUPTION.get(level, "time-sensitive")}}
 
 
 def _tag(q: Question) -> str:
@@ -198,12 +213,7 @@ class Asker:
             "priority": "high",
             "ttl": 0,
         }
-        if q.kind == "keep" and targets.critical_keep:
-            data["push"] = {
-                "interruption-level": "critical",
-                "sound": {"name": "default", "critical": 1, "volume": 1.0},
-            }
-            data["channel"] = "alarm_stream"
+        data.update(_phone_alert(targets.phone_alert))
         await self._phones_send(
             targets.phones, {"title": title, "message": message, "data": data}
         )

@@ -369,6 +369,10 @@ async def test_settings_save_validates(hass, hass_storage, at_t0, notify):
     assert await c.save_settings({"no_such_setting": 1}) == {
         "no_such_setting": "invalid:no_such_setting"
     }
+    assert await c.save_settings({"phone_alert": "loud"}) == {"phone_alert": "invalid:phone_alert"}
+    assert await c.save_settings({"critical_keep": True}) == {"critical_keep": "invalid:critical_keep"}
+    for level in ("critical", "normal", "time_sensitive"):
+        assert await c.save_settings({"phone_alert": level}) == {}
     # a command is retried under the pass lock: verify × tries stays within minutes
     assert await c.save_settings({"command_verify_s": 61}) == {"command_verify_s": "invalid:command_verify_s"}
     assert await c.save_settings({"command_tries": 6}) == {"command_tries": "invalid:command_tries"}

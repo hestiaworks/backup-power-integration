@@ -34,7 +34,8 @@ async def test_settings_defaults_from_const(hass, hass_storage):
         assert s[key] is None, key
     assert s["phones"] == []
     assert s["panels"] == "all"
-    assert s["ask_ha"] and s["ask_panels"] and s["critical_keep"]
+    assert s["ask_ha"] and s["ask_panels"] and s["phone_alert"] == "time_sensitive"
+    assert "critical_keep" not in s
     assert store.flow is None and store.note is None and store.last_seen is None
     assert store.clean_stop is False
 
@@ -78,6 +79,17 @@ async def test_missing_keys_filled_unknown_kept(hass, hass_storage):
     assert store.settings["panels"] == "all"  # a file from before the choice existed asks every panel
     await store.async_save()
     assert hass_storage["backup_power"]["data"]["settings"]["future_option"] == 7
+
+
+async def test_critical_keep_becomes_a_time_sensitive_phone_alert(hass, hass_storage):
+    # 0.1.x kept critical alerts on; 0.2.0 replaces the switch, and the owner chose time-sensitive for everyone.
+    hass_storage["backup_power"] = {
+        "version": 1, "key": "backup_power", "data": {"settings": {"critical_keep": True}},
+    }
+    store = BackupPowerStore(hass)
+    await store.async_load()
+    assert store.settings["phone_alert"] == "time_sensitive"
+    assert "critical_keep" not in store.settings
 
 
 async def test_note_saved_immediately(hass, hass_storage):

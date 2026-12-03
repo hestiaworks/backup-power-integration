@@ -278,6 +278,7 @@ section{min-width:0}
 .who .check span small{display:block;font:400 12px/1.4 Barlow;color:var(--muted)}
 .pn{border:0;margin:-4px 0 0 24px;padding:0;min-width:0;display:flex;flex-direction:column;gap:10px}
 .pn.dim{opacity:.45}
+.pn>legend.sub{padding:0;margin-bottom:2px;font:600 12px/1.3 Barlow,sans-serif;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
 .pn-mode{display:flex;flex-wrap:wrap;gap:8px 20px}
 .pn-list{display:flex;flex-wrap:wrap;gap:8px 20px;padding:10px 12px;background:var(--canvas);border:1px solid var(--line)}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
@@ -1944,7 +1945,7 @@ class BackupPowerPage extends HTMLElement {
       if (this._data) this._error = UNLOADED;
       this._connect();
     }
-    if (this._s.tab === "Now" && (this._data?.question || this._data?.grid?.outage)) this._render();
+    if (this._s.tab === "Now" && (this._data?.question || this._data?.grid?.outage || this._data?.test?.status === "waiting")) this._render();
   }
 
   async _loadSettings() {
@@ -2103,6 +2104,7 @@ class BackupPowerPage extends HTMLElement {
       d.phones = order.filter((x) => on.has(x));
       this._render();
     }
+    else if (act === "pa" && d) { d.phone_alert = v; this._render(); }
     else if (act === "pn-mode" && d) {
       if (v === "all") { this._s.pnMemo = Array.isArray(d.panels) ? d.panels : this._s.pnMemo; d.panels = "all"; }
       else {
@@ -2452,6 +2454,19 @@ class BackupPowerPage extends HTMLElement {
         <div class="qbar"><div style="width:${((left / total) * 100).toFixed(1)}%"></div></div>
         <div class="small" style="color:var(--ink)">${esc(text)}</div>
         <div class="qbtns"><button class="btn primary" data-act="answer" data-v="${yes[1]}|${esc(q.id)}"${busy}>${yes[0]}</button><button class="btn" data-act="answer" data-v="${no[1]}|${esc(q.id)}"${busy}>${no[0]}</button>${
+          where.length ? `<span class="small">Also asked on ${esc(andList(where))}</span>` : ""}</div></div></section>`;
+    }
+    // A waiting test question takes the same spot, so opening the page from its notification shows it.
+    const t = d.test;
+    if (t?.status === "waiting" && t.question_id && t.deadline) {
+      const total = Math.max(1, T(t.deadline) - T(t.sent_at));
+      const left = Math.max(0, Math.round(T(t.deadline) - now));
+      const where = this._askedOn();
+      return `<section><div class="askq idle" role="alertdialog" aria-label="Test question">
+        <div class="qhead"><div class="qtitle"><span class="status waiting">Test</span> Power is out. Keep the battery’s AC on?</div><div class="clock"><span class="small">Answer within</span><b aria-live="polite">${Math.floor(left / 60)}:${pad2(left % 60)}</b></div></div>
+        <div class="qbar"><div style="width:${((left / total) * 100).toFixed(1)}%"></div></div>
+        <div class="small" style="color:var(--ink)">A test question, sent at ${esc(this._hm(T(t.sent_at)))} from Settings › Who is asked. Either answer closes it everywhere; nothing is switched.</div>
+        <div class="qbtns"><button class="btn primary" data-act="answer" data-v="keep|${esc(t.question_id)}"${busy}>Keep on</button><button class="btn" data-act="answer" data-v="off|${esc(t.question_id)}"${busy}>Turn off</button>${
           where.length ? `<span class="small">Also asked on ${esc(andList(where))}</span>` : ""}</div></div></section>`;
     }
     const b = d.battery || {};
@@ -3085,6 +3100,7 @@ class BackupPowerPage extends HTMLElement {
     sec.push(`<section><div class="sl">Who is asked <span class="est">— the first answer counts, the others are cleared</span></div><div class="band"><div class="who" data-field="phones">
       ${phones.map((p) => check("phone", p, have.has(p), this._phoneName(p), `Phone notification with Keep on / Turn off · notify.${p}`)).join("")}
       ${check("phone-add", "", this._s.addPhone, "Add another phone", "Any notify service from the Home Assistant app")}${addList}
+      ${this._phoneAlert(d)}
       ${check("toggle", "ask_ha", d.ask_ha, "Home Assistant", "A notification in the sidebar, and the question on this page")}
       ${check("toggle", "ask_panels", d.ask_panels, "Panels · NSPanel Companion", "Panels show the question with Keep on / Turn off and a countdown. Answering on one closes it on the others.")}
       ${this._panelPicker(d)}
@@ -3123,6 +3139,16 @@ class BackupPowerPage extends HTMLElement {
     return (this._links?.modules || []).find((m) => m.domain === "nspanel_companion")?.panel_devices || [];
   }
 
+  /** Who is asked › Phones: how loudly a question arrives. */
+  _phoneAlert(d) {
+    const cur = d.phone_alert || "time_sensitive", none = !(d.phones || []).length;
+    const opt = (v, label, small) => `<label class="check"><input type="radio" name="bp-pa" data-act="pa" data-v="${v}"${cur === v ? " checked" : ""}><span>${esc(label)}<small>${esc(small)}</small></span></label>`;
+    return `<fieldset class="pn${none ? " dim" : ""}"${none ? " disabled" : ""}><legend class="sub">Phone alert</legend>
+      ${opt("time_sensitive", "Time-sensitive", "The phone’s usual sound and volume; gets through Focus and Do Not Disturb. A muted phone stays muted.")}
+      ${opt("critical", "Critical", "Full volume even when the phone is muted. For a phone that must wake someone.")}
+      ${opt("normal", "Normal", "An ordinary notification: Focus and mute hold it back.")}</fieldset>`;
+  }
+
   /** Who is asked › Panels: all of them (new ones too), or a tick per panel. */
   _panelPicker(d) {
     const devs = this._panelDevices();
@@ -3144,7 +3170,7 @@ class BackupPowerPage extends HTMLElement {
     const d = this._draft || {};
     const saved = this._settings || {};
     // The test goes to who is saved: with unsaved changes here it would not go where the ticks say.
-    const unsaved = ["phones", "ask_ha", "ask_panels", "panels"].some((k) => JSON.stringify(d[k] ?? null) !== JSON.stringify(saved[k] ?? null));
+    const unsaved = ["phones", "phone_alert", "ask_ha", "ask_panels", "panels"].some((k) => JSON.stringify(d[k] ?? null) !== JSON.stringify(saved[k] ?? null));
     const busy = this._s.busy === "tq";
     const off = busy || unsaved || t.status === "waiting";
     if (this._tqSeen !== t.status) { this._tqSeen = t.status; this._tqErr = null; }  // a new outcome replaces an old error

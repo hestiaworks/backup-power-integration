@@ -8,6 +8,7 @@ from typing import Any
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
+from .asking import PHONE_ALERTS
 from .store import _DETAIL_ENTITIES, _DEVICE_ENTITIES, default_settings
 
 _MINUTES = ("refresh_min", "lead_min", "keep_answer_min", "off_wait_min", "off_answer_min",
@@ -19,7 +20,7 @@ _RANGES: dict[str, tuple[float, float]] = {
     "battery_hot_c": (-40, 100), "battery_cold_c": (-40, 100), "battery_health_pct": (0, 100),
     "command_verify_s": (1, 60), "command_tries": (1, 5),  # at most ~10 min under the pass lock
 }
-_BOOLS = ("use_schedule", "ac_off_after_restore", "ask_ha", "ask_panels", "critical_keep", "ask_keep", "manage_charging")
+_BOOLS = ("use_schedule", "ac_off_after_restore", "ask_ha", "ask_panels", "ask_keep", "manage_charging")
 
 
 def _number(v: Any, lo: float, hi: float) -> bool:
@@ -47,6 +48,9 @@ def validate_settings(hass: HomeAssistant, s: dict[str, Any], changed) -> dict[s
                 bad(key)
         elif key in _BOOLS:
             if not isinstance(v, bool):
+                bad(key)
+        elif key == "phone_alert":
+            if v not in PHONE_ALERTS:
                 bad(key)
         elif key in ("keep_answer", "off_answer"):
             if v not in ("keep", "off"):
