@@ -294,6 +294,7 @@ def build_data(c: BackupPowerCoordinator, now: datetime) -> dict[str, Any]:
         },
         "grid": {"state": r.state, "since": iso(r.since), "undetectable": r.undetectable,
                  "outage": r.state == "lost", "outage_since": iso(r.since) if r.state == "lost" else None},
+        "drawing": c.drawing_table if s.get("drawing_show", True) else None,
         "planned_window": None if planned is None else {"start": iso(planned.start), "end": iso(planned.end)},
         "actual_today": actual_today,
         "note": c.store.note,

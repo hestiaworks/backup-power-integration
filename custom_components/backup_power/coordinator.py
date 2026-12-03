@@ -35,6 +35,7 @@ from homeassistant.util import dt as dt_util
 from . import battery, energy
 from .asking import CLOSE_TITLE, TEST_NOTIFICATION, AskTargets, Asker, panel_devices
 from .charging import ChargeSettings, Charging
+from .drawing import Knowledge, gather
 from .flow import (
     AcOff, AcOn, Ask, CloseQuestion, FireEvent, Flow, FlowSettings, NotAsked, Notice, Question,
     RecordOutage, StopRetry, WriteNote,
@@ -151,6 +152,8 @@ class BackupPowerCoordinator:
         self.quick = QuickCheck()  # asking the grid device directly (quickcheck.py)
         self.zigbee = ZigbeeLink(hass, self._heard)
         self._reply_unsub: Callable[[], None] | None = None
+        self.drawing = Knowledge(store.extra.get("drawing"))  # what the battery carries (drawing.py)
+        self.drawing_table: dict | None = None
         self._device_down = False  # the grid device's own state read as no grid at the last pass
 
     # ---- settings → modules ---------------------------------------------------
@@ -439,12 +442,35 @@ class BackupPowerCoordinator:
                 self.store.extra.pop("nobody_answered_held", None)
             if self._on_failing and not self.flow.on_retrying and self.flow.state.value not in ("armed", "waiting_for_cut"):
                 self._on_failing = False  # the window ended or was left
+            self._drawing(now)
             self._update_data(now)
             snap = {"flow": self.flow.snapshot(), "charging": self.charging.snapshot(),
                     "schedule": self.keeper.as_dict()}
             if snap != self._saved:
                 await self._save_all()
         self._notify()
+
+    def _drawing(self, now: datetime) -> None:
+        """During an outage with AC on: who the battery carries, learned as it goes."""
+        s = self.settings
+        if self.reading.state != "lost" or switch_of(self.hass, s, "ac_entity") is not True:
+            if self.drawing_table is not None:
+                self.drawing.end_outage()
+                self.drawing_table = None
+            return
+        battery = {s.get(k) for k in ("ac_entity", "level_entity", *_DETAIL_ENTITIES)} - {None}
+        try:
+            devs = gather(self.hass, battery)
+        except Exception:  # noqa: BLE001 - only a view: the outage handling goes on without it
+            _LOGGER.exception("Backup power: reading the devices for What's drawing failed")
+            return
+        out_w = watts_of(state_of(self.hass, s, "power_out_entity"))
+        self.drawing.observe(now, self.reading.since, devs, out_w)
+        self.drawing_table = self.drawing.table(now, self.reading.since, devs, out_w, s["drawing_min_w"])
+        snap = self.drawing.snapshot()
+        if self.store.extra.get("drawing") != snap:
+            self.store.extra["drawing"] = snap
+            self._spawn(self.store.async_save())
 
     async def _boot(self, now: datetime, ac: bool | None, level: float | None) -> None:
         self.booted = True

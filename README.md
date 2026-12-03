@@ -118,6 +118,23 @@ If neither answers, the Zigbee network is down and the check counts for
 nothing. The usual detection keeps working as above either way. Power is
 considered back after the grid has been steady for 5 minutes.
 
+## What's drawing
+
+During an outage, while the battery's AC carries the house, Now shows what the
+battery is feeding: its total output, every device on the reserve line that is
+on, and "not accounted for", the rest (ordinary sockets, chargers, a lamp on no
+smart switch). Nothing to pick: a device counts as on the reserve line when it
+stays reachable while the grid is off. Three minutes into an outage the list is
+worked out and remembered, and each outage corrects it.
+
+A device with its own power sensor shows what it measures. One without (a TV,
+an LED strip) shows "?" until it switches on or off during an outage while the
+rest stays put; the jump in the battery's output is then its draw, averaged
+over the last few.
+
+Settings › What's drawing turns the table on or off and sets the smallest draw
+listed (20 W by default); smaller ones fold into one line with Show all.
+
 ## Settings switches
 
 - **Ask whether to keep AC on** (`ask_keep`) turns the questions above on or

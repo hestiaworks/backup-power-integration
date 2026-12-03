@@ -1,7 +1,7 @@
 """Names and defaults for Backup power."""
 
 DOMAIN = "backup_power"
-VERSION = "0.2.3"
+VERSION = "0.3.0"
 
 # The sidebar page.
 PAGE_COMPONENT = "backup-power-page"
@@ -46,6 +46,9 @@ DEFAULT_MANAGE_CHARGING = True  # off: the charger outlet is never switched by t
 DEFAULT_BATTERY_HOT_C = 45
 DEFAULT_BATTERY_COLD_C = 0
 DEFAULT_BATTERY_HEALTH_PCT = 80
+
+DEFAULT_DRAWING_SHOW = True  # the What's drawing table on Now, during an outage
+DEFAULT_DRAWING_MIN_W = 20  # devices drawing less fold into one line
 
 DEFAULT_COMMAND_VERIFY_S = 30
 DEFAULT_COMMAND_TRIES = 3

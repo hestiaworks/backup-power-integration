@@ -82,6 +82,15 @@
   const data = {
     configured: STATE !== "unconfigured", state, state_since: iso(STATE === "armed" ? W[0] - 10 * min : STATE === "asking-off" ? W[0] - 10 * min : now - 2 * hour),
     question,
+    drawing: STATE === "on-battery" ? {
+      total_w: 472, known_w: 240, other_w: 232, min_w: 20, small_w: 14, settled: true,
+      rows: [["TV", "Living Room", 85, "learned"], ["Boiler outlet", "Utility Room", 46, "measured"], ["Living Room lights", "Living Room", 41, "measured"],
+        ["Kitchen lights", "Kitchen", 32, "measured"], ["Kitchen LED", "Kitchen", 22, "learned"], ["Bedroom TV", "Bedroom", null, "unknown"]]
+        .map(([name, area, w, kind], i) => ({ id: `d${i}`, name, area, w, kind })),
+      small: [["Bathroom lights", "Bathroom", 4, "measured"], ["Office wall LED", "Office", 4, "learned"], ["Hallway LED", "Hallway", 3, "learned"],
+        ["Toilet lights", "Toilet", 1, "measured"], ["Bedroom lights", "Bedroom", 1, "measured"], ["Dressing lights", "Bedroom", 1, "measured"]]
+        .map(([name, area, w, kind], i) => ({ id: `s${i}`, name, area, w, kind })),
+    } : null,
     grid: { state: STATE === "unconfigured" ? "unknown" : out ? "lost" : "present", since: iso(out ? outSince : STATE === "after" ? now - 18 * min : at(today, 11, 34)), undetectable: false, outage: out, outage_since: out ? iso(outSince) : null },
     note: STATE === "on-battery" ? { started: iso(outSince), planned: true, decision: "keep", answered_by: "Living room panel" } : null,
     battery: { level, ac_on: ["armed", "asking-keep", "on-battery", "asking-off", "retrying"].includes(STATE), runtime_min: out ? (STATE === "on-battery" ? 260 : 365) : pin ? null : 350,
@@ -185,7 +194,7 @@
     cycles_entity: "sensor.delta_2_max_cycles", power_in_entity: "sensor.delta_2_max_total_in_power", power_out_entity: "sensor.delta_2_max_total_out_power",
     time_to_full_entity: null, time_left_entity: null, max_charge_entity: "number.delta_2_max_max_charge_level", min_discharge_entity: "number.delta_2_max_min_discharge_level",
     ac_timeout_entity: "select.delta_2_max_ac_timeout", connection_entity: "sensor.delta_2_max_status",
-    phones: ["mobile_app_iphone_taras"], ask_ha: true, ask_keep: true, manage_charging: true, ask_panels: true, panels: "all", phone_alert: "time_sensitive", capacity_wh: 2048,
+    phones: ["mobile_app_iphone_taras"], ask_ha: true, ask_keep: true, manage_charging: true, drawing_show: true, drawing_min_w: 20, ask_panels: true, panels: "all", phone_alert: "time_sensitive", capacity_wh: 2048,
   };
   if (STATE === "unconfigured") for (const k of Object.keys(settings)) if (k.endsWith("_entity")) settings[k] = null;
   const st = (id, name, state, attrs = {}) => [id, { entity_id: id, state, attributes: { friendly_name: name, ...attrs }, last_changed: iso(now - 3 * hour) }];

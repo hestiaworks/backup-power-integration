@@ -311,8 +311,40 @@ section{min-width:0}
 .lk-ct b{font-weight:600;font-size:14px}
 .lk-cb{display:flex;gap:8px;margin-left:auto}
 .btn.lk-unlink{background:transparent;border-color:var(--danger);color:var(--danger)}
+.dw-top{padding:18px 20px 16px;display:flex;flex-direction:column;gap:12px}
+.dw-sum{display:flex;align-items:baseline;gap:8px 24px;flex-wrap:wrap}
+.dw-sum b{font-weight:600;color:var(--ink)}
+.dw-sum b.oth{color:var(--pending)}
+.dw-split{height:10px;display:flex;gap:2px;background:var(--raised)}
+.dw-split > i{display:block}
+.dw-k{background:var(--c-fret)}
+.dw-u,.dw-bar > i.dw-u{background:repeating-linear-gradient(135deg,var(--pending) 0 4px,var(--wash) 4px 8px)}
+.dw-row{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,1.2fr) minmax(0,3fr) 90px 150px;align-items:center;column-gap:16px;padding:12px 20px;font:400 14px/1.4 Barlow}
+.dw-row.head{padding:10px 20px;font:600 11px/1 Barlow;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.dw-row .nm{font-weight:500;min-width:0;overflow-wrap:anywhere}
+.dw-row .w{text-align:right;font:700 16px/1 Barlow}
+.dw-row.head .w{font:inherit}
+.dw-row .how{font:400 12px/1.3 Barlow;color:var(--muted)}
+.dw-row .how.unk{color:var(--pending)}
+.dw-bar{height:8px;background:var(--raised)}
+.dw-bar > i{display:block;height:100%;background:var(--c-fret)}
+.dw-bar > i.lr{background:repeating-linear-gradient(90deg,var(--c-fret) 0 6px,transparent 6px 8px)}
+.dw-row.oth{background:var(--wash)}
+.dw-row.oth .nm{font-weight:600}
+.dw-row.oth .w{color:var(--pending)}
+.dw-row .sub{font:400 12px/1.4 Barlow;color:var(--muted)}
+.dw-foot{display:flex;align-items:center;gap:12px;padding:12px 20px;font:400 13px/1.4 Barlow;color:var(--muted)}
+.dw-foot .grow{flex:1;min-width:0}
+.dw-row .area-m{display:none}
 
 @container page (max-width:760px){
+ .dw-top,.dw-foot{padding-left:16px;padding-right:16px}
+ .dw-row.head{display:none}
+ .dw-row{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"n w" "b b" "s s";row-gap:6px;padding:12px 16px}
+ .dw-row .nm{grid-area:n}.dw-row .w{grid-area:w}.dw-row .dw-bar{grid-area:b;height:6px}
+ .dw-row .area,.dw-row .how,.dw-row.oth .nm .sub{display:none}
+ .dw-row .area-m{display:block;grid-area:s;font:400 12px/1.3 Barlow;color:var(--muted)}
+ .dw-row .area-m.unk{color:var(--pending)}
  .appbar,.tabs{padding-left:16px;padding-right:16px}
  .appbar{flex-wrap:nowrap;gap:8px}
  .appname{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
@@ -2160,6 +2192,7 @@ class BackupPowerPage extends HTMLElement {
     else if (act === "tab") this._set({ tab: v, openInfo: null, pk: null });
     else if (act === "devices") { this._set({ tab: "Settings", pk: null }); requestAnimationFrame(() => this._root.getElementById("devices")?.scrollIntoView({ block: "start", behavior: "smooth" })); }
     else if (act === "answer") this._answer(v);
+    else if (act === "draw-all") this._set({ drawAll: !this._s.drawAll });
     else if (act === "check") this._check();
     else if (act === "find") this._find();
     else if (act === "group") { this._s.group = v; this._ck.reset("ob"); this._render(); }
@@ -2546,6 +2579,7 @@ class BackupPowerPage extends HTMLElement {
     sec.push(this._askCard(d));
     sec.push(this._problems(d));
     sec.push(this._nextCard(d));
+    sec.push(this._drawing(d));
     sec.push(this._powerNow(d));
     sec.push(this._batterySection(d));
     sec.push(this._days(d));
@@ -2695,6 +2729,41 @@ class BackupPowerPage extends HTMLElement {
       <div class="when"><span class="lbl">${esc(c.lbl)}</span><span class="time">${esc(c.time)}</span><span class="small">${esc(c.sub)}</span></div>
       <div class="facts">${c.facts.filter(Boolean).map((f) => `<div>${esc(f)}</div>`).join("")}${c.shift ? `<div class="shift">Volynoblenergo says real times can be 20–30 min off the schedule.</div>` : ""}</div>
       <span class="${c.pillCls}">${esc(c.pill)}</span></div>${stale}</section>`;
+  }
+
+  /** What's drawing: only while the battery carries the house, and only when Settings shows it. */
+  _drawing(d) {
+    const t = d.drawing;
+    if (!t || !d.grid?.outage || t.total_w == null) return "";
+    const total = t.total_w, all = !!this._s.drawAll;
+    const pct = (w) => total > 0 ? Math.max(w > 0 ? 1 : 0, Math.min(100, Math.round(w / total * 100))) : 0;
+    const known = Math.min(t.known_w, total), other = t.other_w ?? 0;
+    const kindText = (r) => r.kind === "measured" ? "measured" : r.kind === "learned" ? "learned in an outage" : "on · draw not known yet";
+    const row = (r) => {
+      const w = r.w == null ? "?" : `${r.kind === "learned" ? "≈" : ""}${r.w} W`;
+      const unk = r.kind === "unknown" ? " unk" : "";
+      return `<div class="dw-row"><div class="nm">${esc(r.name)}</div><div class="area small">${esc(r.area || "—")}</div>
+        <div class="dw-bar"><i class="${r.kind === "learned" ? "lr" : ""}" style="width:${r.w == null ? 0 : pct(r.w)}%"></i></div>
+        <div class="w">${w}</div><div class="how${unk}">${kindText(r)}</div>
+        <div class="area-m${unk}">${esc([r.area, kindText(r)].filter(Boolean).join(" · "))}</div></div>`;
+    };
+    const rows = [...t.rows, ...(all ? t.small : [])];
+    const n = t.small.length, lim = t.min_w;
+    const foot = all ? `All devices that are on · under ${lim} W included`
+      : n ? `Showing ${lim} W and above · ${n} more under ${lim} W (${t.small_w} W together) · the limit is in Settings` : `Showing ${lim} W and above · the limit is in Settings`;
+    const toggle = n ? `<button class="btn sm" data-act="draw-all">${all ? `Show ${lim} W and above` : "Show all"}</button>` : "";
+    const early = t.settled ? "" : `<div class="dw-foot"><div class="grow">Working out which devices are on the battery: the list fills in about 3 min into the outage.</div></div>`;
+    const why = "Regular outlets, chargers, a light without a smart switch…";
+    return `<section><div class="sl">What’s drawing <span class="est">— on the reserve line, while the battery carries it</span></div><div class="band">
+      <div class="dw-top"><div class="dw-sum"><div><span class="big">${total}</span><span class="unit">W</span><span class="small" style="margin-left:10px">from the battery</span></div>
+        <div class="small"><b>${known} W</b> known · <b class="oth">${other} W</b> not accounted for</div></div>
+        <div class="dw-split" role="img" aria-label="${esc(`${total} W: ${known} W from known devices, ${other} W not accounted for`)}"><i class="dw-k" style="width:${pct(known)}%"></i><i class="dw-u" style="width:${pct(other)}%"></i></div></div>
+      <div class="dw-row head"><div>Device</div><div>Room</div><div></div><div class="w">Draw</div><div>How we know</div></div>
+      <div class="dw-row oth"><div class="nm">Not accounted for<div class="sub">${why}</div></div><div class="area small">—</div>
+        <div class="dw-bar"><i class="dw-u" style="width:${pct(other)}%"></i></div><div class="w">~${other} W</div><div class="how">battery total minus the rest</div>
+        <div class="area-m">${why}</div></div>
+      ${rows.map(row).join("")}${early}
+      <div class="dw-foot"><div class="grow">${esc(foot)}</div>${toggle}</div></div></section>`;
   }
 
   _powerNow(d) {
@@ -3219,6 +3288,9 @@ class BackupPowerPage extends HTMLElement {
       this._field("Ask to turn AC off after", this._num("off_wait_min", d.off_wait_min, { min: 1, max: 240, unit: "min past the planned start", aria: "Ask after, minutes past the planned start" }), "Home Assistant stays on either way: the grid is still there.")}${
       this._field("Wait for an answer", this._num("off_answer_min", d.off_answer_min, { min: 1, max: 240, unit: "min", aria: "Wait for an answer, outage didn’t come" }))}${
       this._field("If nobody answers", this._seg("off_answer", d.off_answer, "If nobody answers, outage didn’t come"))}</div></div></section>`);
+    sec.push(`<section><div class="sl">What’s drawing <span class="est">— the table on Now while the battery carries the house</span></div><div class="band">
+      <div class="row tall"><div class="grow"><div>Show what’s drawing on Now</div><div class="sub">Only during an outage, while the battery carries the house. With the grid there, Now looks as it does today.</div></div>${this._tog("drawing_show", d.drawing_show !== false, "Show what’s drawing on Now")}</div>
+      <div class="form${d.drawing_show !== false ? "" : " dim"}">${this._field("Show devices that draw at least", this._num("drawing_min_w", d.drawing_min_w, { step: 5, min: 0, max: 500, unit: "W", aria: "Show devices that draw at least, watts" }), "Smaller ones fold into one line under the table, with Show all. “Not accounted for” always shows.")}</div></div></section>`);
     // Who is asked
     const phones = [...(this._settings?.phones || []), ...(d.phones || [])].filter((x, i, a) => a.indexOf(x) === i);
     const have = new Set(d.phones || []);
