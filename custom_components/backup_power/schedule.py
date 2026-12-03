@@ -84,7 +84,8 @@ class VolynSource:
             return FetchResult(False, now, None, (), 0, (), (), error)
 
         # A fresh jar per fetch: the site hands out results only to a session it just issued.
-        # auto_cleanup=False: we close it ourselves; auto cleanup would leave a bus listener per fetch.
+        # auto_cleanup=False: we detach it ourselves; auto cleanup would leave a bus listener per fetch.
+        # detach(), never close(): it runs on Home Assistant's shared connection pool.
         session = async_create_clientsession(
             self._hass, cookie_jar=aiohttp.CookieJar(), auto_cleanup=False
         )
@@ -125,7 +126,7 @@ class VolynSource:
             except (aiohttp.ClientError, asyncio.TimeoutError, UnicodeDecodeError) as err:
                 return failed(f"Could not reach the site: {err or type(err).__name__}")
         finally:
-            await session.close()
+            session.detach()
         matched = match_rows(rows, address.house, address.street)
         return FetchResult(
             ok=True,

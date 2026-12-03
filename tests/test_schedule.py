@@ -204,8 +204,9 @@ def test_keeper_round_trips_dict():
     assert k2.stale(NOW + timedelta(hours=4)) and not k2.stale(NOW)
 
 
-async def test_fetch_closes_its_session_and_leaves_no_listener(hass, aioclient_mock):
-    """No auto-cleanup (it would leave a CLOSE listener per fetch) and the session is closed.
+async def test_fetch_detaches_its_session_and_leaves_no_listener(hass, aioclient_mock):
+    """No auto-cleanup (it would leave a CLOSE listener per fetch), and the session is detached,
+    never closed: Home Assistant warns that close() closes its shared session (seen on 3 Dec).
 
     The aiohttp mock registers its own CLOSE listener whatever auto_cleanup says, so the
     listener count cannot be observed here; the argument and the close are.
@@ -221,6 +222,7 @@ async def test_fetch_closes_its_session_and_leaves_no_listener(hass, aioclient_m
 
     def spy(*args, **kwargs):
         session = real(*args, **kwargs)
+        session.close = mock.AsyncMock()  # Home Assistant may close it at shutdown; fetch must not
         made.append((kwargs, session))
         return session
 
@@ -232,7 +234,8 @@ async def test_fetch_closes_its_session_and_leaves_no_listener(hass, aioclient_m
     assert len(made) == 2
     for kwargs, session in made:
         assert kwargs["auto_cleanup"] is False
-        assert session.closed
+        assert session.closed  # detached
+        session.close.assert_not_called()
 
 
 async def test_post_timeout_fails_whole_fetch(hass, aioclient_mock):
