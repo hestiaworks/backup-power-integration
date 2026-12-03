@@ -1086,3 +1086,17 @@ def test_no_planned_off_when_nothing_will_turn_ac_off():
     f.answer(m(151), f.question.id, "keep", "Alex")
     assert f.planned_off_at() is None                       # "Keep on"
     assert armed_flow(FlowSettings(off_default="keep")).planned_off_at() is None   # no answer keeps it on
+
+
+def test_a_window_whose_end_changed_after_its_cut_is_not_armed_again():
+    """3 Dec: cut in 16:30–20:00, the site then said 16:30–17:00, and at 17:00 "turn AC off?" came."""
+    f = armed_flow()
+    f.step(m(121), lost(m(121)), True, 80.0, [W])
+    f.answer(m(122), f.question.id, "keep", "Office")
+    f.step(m(130), present(m(130)), True, 78.0, [W])
+    f.step(m(136), present(m(130)), True, 78.0, [W])
+    assert f.state is State.STANDBY
+    shorter = Window(W.start, m(150), W.queues)
+    for t in (137, 150, 160, 200):
+        acts = f.step(m(t), present(m(130)), True, 78.0, [shorter])
+        assert not of(acts, Ask) and not of(acts, AcOn) and f.state is State.STANDBY

@@ -35,6 +35,8 @@ class Charging:
         self._override = bool(snap.get("override", False))
         prev = snap.get("prev_level")
         self._prev: float | None = float(prev) if prev is not None else None
+        # the planned outage (its start) whose top-up already reached the stop level
+        self._topped: str | None = snap.get("topped_for")
 
     def commanded(self, state: Literal["on", "off"]) -> None:
         self._last = state
@@ -44,6 +46,7 @@ class Charging:
             "last_commanded": self._last,
             "override": self._override,
             "prev_level": self._prev,
+            "topped_for": self._topped,
         }
 
     def step(
@@ -86,13 +89,16 @@ class Charging:
             return None
 
         start = s.start_pct
-        if (
+        topping = (
             next_window is not None
             and next_window.start - timedelta(hours=s.topup_h) <= now < next_window.start
-        ):
-            start = s.stop_pct
+        )
+        if topping and self._topped != next_window.start.isoformat():
+            start = s.stop_pct  # top up once: a battery reading a point lower after it stops is no reason to start again
 
         if level >= s.stop_pct:
+            if topping:
+                self._topped = next_window.start.isoformat()
             want = "off"
         elif level < start:
             steady = (

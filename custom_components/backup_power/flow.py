@@ -560,7 +560,7 @@ class Flow:
             return []
         lead = timedelta(minutes=self.settings.lead_min)
         due = sorted(
-            (w for w in windows if w.start - lead <= now < w.end and _key(w) not in self._done),
+            (w for w in windows if w.start - lead <= now < w.end and not self._is_done(w)),
             key=lambda w: w.start,
         )
         if not due:
@@ -574,11 +574,16 @@ class Flow:
         self._go(State.ARMED, now)
         return [] if ac_on else [AcOn("planned")]
 
+    def _is_done(self, w: Window) -> bool:
+        """Handled already. The same start is the same window: the site often moves only the end."""
+        start = w.start.isoformat()
+        return any(k[0] == start for k in self._done)
+
     def _should_off_after_restore(self, now, ac_on, windows, turned_on) -> bool:
         if not (self.settings.ac_off_after_restore and turned_on and ac_on):
             return False
         return not any(
-            w.start - AFTER_RESTORE_CLEAR <= now < w.end and _key(w) not in self._done
+            w.start - AFTER_RESTORE_CLEAR <= now < w.end and not self._is_done(w)
             for w in windows
         )
 

@@ -206,3 +206,25 @@ def test_crossing_during_outlet_blip_clears_override():
     assert step(c, 87, outlet_on=None) is None  # crossed start during a blip
     assert c.snapshot()["override"] is False
     assert step(c, 87, outlet_on=False) == "on"
+
+
+def test_topup_reached_once_does_not_restart_for_the_same_window():
+    """3 Dec: 95 % reached, the battery read 94 % a minute later, and it switched every minute."""
+    c = Charging(ChargeSettings())
+    start = NOW + timedelta(minutes=30)
+    win = Window(start, start + timedelta(hours=2), frozenset({"2.2"}))
+    assert step(c, 94, win=win) == "on"
+    c.commanded("on")
+    assert step(c, 95, outlet_on=True, now=NOW + timedelta(minutes=1), win=win) == "off"
+    c.commanded("off")
+    assert step(c, 94, outlet_on=False, now=NOW + timedelta(minutes=2), win=win) is None
+    assert step(c, 92, outlet_on=False, now=NOW + timedelta(minutes=5), win=win) is None
+    # survives a restart
+    c = Charging(ChargeSettings(), c.snapshot())
+    assert step(c, 94, outlet_on=False, now=NOW + timedelta(minutes=6), win=win) is None
+    # the normal rule still holds
+    assert step(c, 87, outlet_on=False, now=NOW + timedelta(minutes=7), win=win) == "on"
+    # a later window tops up again
+    later = Window(start + timedelta(hours=4), start + timedelta(hours=6), frozenset({"2.2"}))
+    c = Charging(ChargeSettings(), c.snapshot())
+    assert step(c, 93, outlet_on=False, now=start + timedelta(hours=2, minutes=30), win=later) == "on"
