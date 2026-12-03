@@ -109,9 +109,11 @@ a faster answer) plus a further 30 seconds of debounce. A voltage sensor reports
 faster than a plug going quiet.
 
 When the grid plug and the reference are both Zigbee2MQTT devices, there is a
-faster check on top, with nothing to set up: while the battery's AC is on,
-Backup power asks both of them for their state through Zigbee2MQTT every
-30 seconds, and again at once while the battery gives more than 30 W. If the
+faster check on top (Settings › Devices › Ask the grid plug directly, on by
+default): while the battery's AC is on, Backup power asks both of them for
+their state through Zigbee2MQTT every 30 seconds, and again at once while the
+battery gives more than 30 W. The interval, the output threshold, and whether
+the battery's output asks sooner at all are set there. If the
 grid plug doesn't answer twice in a row and the reference does, the grid is
 lost from the first unanswered ask, usually within half a minute of the cut.
 If neither answers, the Zigbee network is down and the check counts for
@@ -120,8 +122,8 @@ considered back after the grid has been steady for 5 minutes.
 
 ## What's drawing
 
-During an outage, while the battery's AC carries the house, Now shows what the
-battery is feeding: its total output, every device on the reserve line that is
+The What's drawing tab. During an outage, while the battery's AC carries the
+house, it shows what the battery is feeding: its total output, every device on the reserve line that is
 on, and "not accounted for", the rest (ordinary sockets, chargers, a lamp on no
 smart switch). Nothing to pick: a device counts as on the reserve line when it
 stays reachable while the grid is off. Three minutes into an outage the list is
@@ -132,8 +134,18 @@ an LED strip) shows "?" until it switches on or off during an outage while the
 rest stays put; the jump in the battery's output is then its draw, averaged
 over the last few.
 
-Settings › What's drawing turns the table on or off and sets the smallest draw
-listed (20 W by default); smaller ones fold into one line with Show all.
+With the grid on, the tab lists the devices known to be on the battery line
+and what they draw now. Settings › What's drawing sets the smallest draw listed
+during an outage (20 W by default); smaller ones fold into one line with Show
+all.
+
+## The log
+
+Now shows today's log, History the log of the picked period, a heading per
+day. "What mattered" (the default) leaves out schedule reads and fired events;
+"Everything" shows them. Four or more of the same thing in a row fold into one
+line with Show each. Now shows at most 10 lines; "Whole day in History" opens
+the rest.
 
 ## Settings switches
 

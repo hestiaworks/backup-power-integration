@@ -304,7 +304,7 @@ async def test_links_shape(hass, hass_storage, at_t0, notify, hass_ws_client):
     c.store.extra["links"] = {"ebus_boiler": {"entry_id": "01J", "version": "0.17.0"}}
     client = await hass_ws_client(hass)
     res = await ask(client, 1, "links")
-    assert res["self"] == "backup_power" and res["version"] == "0.3.1"
+    assert res["self"] == "backup_power" and res["version"] == "0.4.0"
     rows = {m["domain"]: m for m in res["modules"]}
     assert list(rows) == ["ebus_boiler", "room_thermostat"]  # only what is installed
     assert rows["ebus_boiler"]["state"] == "linked"
@@ -338,7 +338,7 @@ async def test_link_and_unlink(hass, hass_storage, at_t0, notify, hass_ws_client
     calls = await _fake_module(hass, "ebus_boiler")
     client = await hass_ws_client(hass)
     assert await ask(client, 1, "link", domain="ebus_boiler") == {"linked": "ebus_boiler"}
-    assert calls == [("link", {"domain": "backup_power", "entry_id": entry.entry_id, "version": "0.3.1"})]
+    assert calls == [("link", {"domain": "backup_power", "entry_id": entry.entry_id, "version": "0.4.0"})]
     assert c.store.extra["links"]["ebus_boiler"] == {"entry_id": "OTHER", "version": "0.17.0"}
     assert await ask(client, 2, "unlink", domain="ebus_boiler") == {"unlinked": "ebus_boiler"}
     assert calls[-1] == ("unlink", {"domain": "backup_power"}) and "ebus_boiler" not in c.store.extra["links"]
@@ -547,3 +547,14 @@ async def test_links_lists_panel_devices(hass, hass_storage, at_t0, notify, hass
     assert sorted(rows["nspanel_companion"]["panel_devices"], key=lambda p: p["name"]) == [
         {"id": ids["hall"], "name": "Hallway"}, {"id": ids["kitchen"], "name": "Kitchen panel"}]
     assert rows["nspanel_companion"]["panels"] == 2
+
+
+async def test_history_carries_the_log_for_the_period(hass, hass_storage, at_t0, notify, hass_ws_client):
+    entry, c = await setup(hass, hass_storage, at_t0)
+    await c.history.add_log(T0 - timedelta(days=1), "Grid", "Power went out", "Asked whether to keep AC on")
+    await c.history.add_log(T0 - timedelta(days=9), "Grid", "Power back")
+    client = await hass_ws_client(hass)
+    res = await ask(client, 1, "history", start="2026-11-25", end="2026-12-02")
+    mine = [e for e in res["log"] if e["text"] in ("Power went out", "Power back")]
+    assert mine == [{"at": dt_util.as_local(T0 - timedelta(days=1)).isoformat(), "kind": "Grid",
+                     "text": "Power went out", "why": "Asked whether to keep AC on"}]

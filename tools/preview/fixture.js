@@ -47,7 +47,14 @@
     log(at(today, 11, 34), "Grid", "Power back · Home Assistant started", "Out 2 h 27 min. Recorded from when Home Assistant stopped and started"),
     log(at(today, 11, 39), "Event", "backup_power_restored fired", "Grid steady for 5 min"),
   ].filter((e) => Date.parse(e.at) / 1000 < now - 30 * min);
-  if (STATE !== "nothing") L.push(log(now - 80 * min, "Charging", "Charging started", "Topping up before the outage · battery 91 %"));
+  if (STATE !== "nothing") {
+    // the top-up that switched every minute before 0.3.1: a run the log folds
+    for (let i = 0; i < 6; i++) L.push(log(now - (90 - i) * min, "Charging", "Charging started", "Topping up before the outage · battery 94 %"),
+      log(now - (90 - i) * min + 30, "Charging", "Charging stopped at 95 %", "Reached the stop level"));
+    L.push(log(now - 85 * min, "Schedule", "Schedule read", "2 planned outages known"));
+    L.push(log(now - 80 * min, "Charging", "Charging started", "Topping up before the outage · battery 91 %"));
+  }
+  L.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   if (["armed", "asking-off"].includes(STATE)) L.push(log(W[0] - 10 * min, "Schedule", "Battery AC turned on", "Planned outage in 10 min"));
   if (STATE === "asking-off") L.push(log(now - min, "Schedule", "Asked whether to turn AC off", "The power is still on 30 min after the planned start"));
   if (out) L.push(log(outSince, "Grid", "Power went out", "Asked whether to keep AC on"));
@@ -82,15 +89,21 @@
   const data = {
     configured: STATE !== "unconfigured", state, state_since: iso(STATE === "armed" ? W[0] - 10 * min : STATE === "asking-off" ? W[0] - 10 * min : now - 2 * hour),
     question,
-    drawing: STATE === "on-battery" ? {
-      total_w: 472, known_w: 240, other_w: 232, min_w: 20, small_w: 14, settled: true,
+    quick_check: { on: true, grid: true, reference: true },
+    drawing: STATE !== "on-battery" ? { mode: "idle", on_w: 123, learned_at: iso(at(today, 9, 10)), rows: [
+        ["Boiler outlet", "Utility Room", "on", 46, "measured", null, null], ["Living Room lights", "Living Room", "on", 41, "measured", null, null],
+        ["Kitchen lights", "Kitchen", "on", 32, "measured", null, null], ["Bathroom lights", "Bathroom", "on", 4, "measured", null, null],
+        ["TV", "Living Room", "off", null, "learned", 85, 2], ["Office wall LED", "Office", "off", null, "learned", 4, 1],
+        ["Bedroom TV", "Bedroom", "off", null, "unknown", null, null], ["Staircase LED", "Stairs", "on", null, "unknown", null, null]]
+        .map(([name, area, state, w, kind, learned_w, outages], i) => ({ id: `i${i}`, name, area, state, w, kind, learned_w, outages })) } : {
+      mode: "outage", total_w: 472, known_w: 240, other_w: 232, min_w: 20, small_w: 14, settled: true,
       rows: [["TV", "Living Room", 85, "learned"], ["Boiler outlet", "Utility Room", 46, "measured"], ["Living Room lights", "Living Room", 41, "measured"],
         ["Kitchen lights", "Kitchen", 32, "measured"], ["Kitchen LED", "Kitchen", 22, "learned"], ["Bedroom TV", "Bedroom", null, "unknown"]]
         .map(([name, area, w, kind], i) => ({ id: `d${i}`, name, area, w, kind })),
       small: [["Bathroom lights", "Bathroom", 4, "measured"], ["Office wall LED", "Office", 4, "learned"], ["Hallway LED", "Hallway", 3, "learned"],
         ["Toilet lights", "Toilet", 1, "measured"], ["Bedroom lights", "Bedroom", 1, "measured"], ["Dressing lights", "Bedroom", 1, "measured"]]
         .map(([name, area, w, kind], i) => ({ id: `s${i}`, name, area, w, kind })),
-    } : null,
+    },
     grid: { state: STATE === "unconfigured" ? "unknown" : out ? "lost" : "present", since: iso(out ? outSince : STATE === "after" ? now - 18 * min : at(today, 11, 34)), undetectable: false, outage: out, outage_since: out ? iso(outSince) : null },
     note: STATE === "on-battery" ? { started: iso(outSince), planned: true, decision: "keep", answered_by: "Living room panel" } : null,
     battery: { level, ac_on: ["armed", "asking-keep", "on-battery", "asking-off", "retrying"].includes(STATE), runtime_min: out ? (STATE === "on-battery" ? 260 : 365) : pin ? null : 350,
@@ -170,6 +183,7 @@
         ac_kept_on: !!r.ac_kept_on, answered_by: r.answered_by || null, decision: r.decision || null, approximate: !!r.approximate, level_at_start: r.level_at_start ?? null,
         level_at_end: r.level_at_end ?? null, battery_used: r.level_at_start != null ? r.level_at_start - r.level_at_end : null, planned_start: iso(r.planned_start) })),
       bars,
+      log: L.filter((e) => Date.parse(e.at) / 1000 >= start && Date.parse(e.at) / 1000 < end),
       kpis: {
         outages: { count: real.length, planned: real.filter((r) => r.planned).length, unplanned: real.filter((r) => !r.planned).length },
         total_minutes: total, per_day_min: real.length ? Math.round(total / days) : null,
@@ -194,7 +208,7 @@
     cycles_entity: "sensor.delta_2_max_cycles", power_in_entity: "sensor.delta_2_max_total_in_power", power_out_entity: "sensor.delta_2_max_total_out_power",
     time_to_full_entity: null, time_left_entity: null, max_charge_entity: "number.delta_2_max_max_charge_level", min_discharge_entity: "number.delta_2_max_min_discharge_level",
     ac_timeout_entity: "select.delta_2_max_ac_timeout", connection_entity: "sensor.delta_2_max_status",
-    phones: ["mobile_app_iphone_taras"], ask_ha: true, ask_keep: true, manage_charging: true, drawing_show: true, drawing_min_w: 20, ask_panels: true, panels: "all", phone_alert: "time_sensitive", capacity_wh: 2048,
+    phones: ["mobile_app_iphone_taras"], ask_ha: true, ask_keep: true, manage_charging: true, drawing_min_w: 20, quick_check: true, quick_on_draw: true, quick_every_s: 30, quick_draw_w: 30, ask_panels: true, panels: "all", phone_alert: "time_sensitive", capacity_wh: 2048,
   };
   if (STATE === "unconfigured") for (const k of Object.keys(settings)) if (k.endsWith("_entity")) settings[k] = null;
   const st = (id, name, state, attrs = {}) => [id, { entity_id: id, state, attributes: { friendly_name: name, ...attrs }, last_changed: iso(now - 3 * hour) }];

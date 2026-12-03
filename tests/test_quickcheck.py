@@ -122,3 +122,17 @@ def test_device_answering_again_brings_the_grid_back():
     d.update(at(25), GridInputs("on", False, 218.0, "on", silent_since=at(5)))
     r = d.update(at(40), GridInputs("on", False, 218.0, "on"))
     assert r.state == "present" and not r.rebooted
+
+
+def test_configured_interval_and_draw():
+    q = QuickCheck(every_s=60, draw_w=100)
+    round_(q, 0, grid=True)
+    assert q.step(at(30), True, 50, False) is False  # 30 s isn't due at 60
+    assert q.step(at(30), True, 150, False) is True  # over 100 W: at once
+
+
+def test_battery_output_trigger_switched_off():
+    q = QuickCheck(every_s=30, draw_w=None)
+    round_(q, 0, grid=True)
+    assert q.step(at(10), True, 2000, False) is False  # only the regular asks
+    assert q.step(at(30), True, 2000, False) is True

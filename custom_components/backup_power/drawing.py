@@ -128,11 +128,33 @@ class Knowledge:
         known = sum(r["w"] for r in rows if r["w"] is not None)
         total = None if out_w is None else round(out_w)
         return {
-            "total_w": total, "known_w": known,
+            "mode": "outage", "total_w": total, "known_w": known,
             "other_w": None if total is None else max(0, total - known),
             "min_w": min_w, "rows": big, "small": small, "small_w": sum(r["w"] for r in small),
             "settled": settled,
         }
+
+
+def idle(k: Knowledge, devs: list[Dev]) -> dict:
+    """With the grid on: the devices known to be on the battery line, and what they draw now."""
+    rows = []
+    for d in devs:
+        if d.id not in k.reserve:
+            continue
+        got = k.learned.get(d.id)
+        learned = round(got["w"]) if got else None
+        if d.metered:
+            w = round(d.w) if d.reachable and d.w is not None else None
+            state, kind = ("on" if w else "off"), "measured"
+        else:
+            state = "on" if d.on else "off" if d.reachable else "unknown"
+            w = learned if d.on else None
+            kind = "learned" if got else "unknown"
+        rows.append({"id": d.id, "name": d.name, "area": d.area, "state": state, "w": w, "kind": kind,
+                     "learned_w": learned, "outages": (got or {}).get("n")})
+    rows.sort(key=lambda r: (-(r["w"] or 0), r["name"].lower()))
+    last = max(k.reserve.values(), default=None)
+    return {"mode": "idle", "rows": rows, "on_w": sum(r["w"] or 0 for r in rows), "learned_at": last}
 
 
 def gather(hass, exclude_entities: set[str]) -> list[Dev]:

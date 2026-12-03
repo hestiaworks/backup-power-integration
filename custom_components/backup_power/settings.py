@@ -18,9 +18,9 @@ _RANGES: dict[str, tuple[float, float]] = {
     "stale_hours": (1, 72), "loss_debounce_s": (0, 600), "grid_voltage_threshold": (0, 400),
     "charge_start_below": (0, 100), "charge_stop_at": (0, 100), "topup_hours": (0, 24),
     "battery_hot_c": (-40, 100), "battery_cold_c": (-40, 100), "battery_health_pct": (0, 100),
-    "drawing_min_w": (0, 500), "command_verify_s": (1, 60), "command_tries": (1, 5),  # at most ~10 min under the pass lock
+    "drawing_min_w": (0, 500), "quick_every_s": (10, 300), "quick_draw_w": (10, 500), "command_verify_s": (1, 60), "command_tries": (1, 5),  # at most ~10 min under the pass lock
 }
-_BOOLS = ("use_schedule", "ac_off_after_restore", "ask_ha", "ask_panels", "ask_keep", "manage_charging", "drawing_show")
+_BOOLS = ("use_schedule", "ac_off_after_restore", "ask_ha", "ask_panels", "ask_keep", "manage_charging", "quick_check", "quick_on_draw")
 
 
 def _number(v: Any, lo: float, hi: float) -> bool:

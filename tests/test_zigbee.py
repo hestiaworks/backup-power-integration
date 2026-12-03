@@ -139,3 +139,29 @@ async def test_without_zigbee2mqtt_devices_nothing_is_asked(hass, hass_storage, 
         await hass.async_block_till_done(wait_background_tasks=True)
     assert gets(z2m) == []
     assert c.reading.state == "present"
+
+
+async def test_switched_off_in_settings_nothing_is_asked(hass, hass_storage, at_t0, notify, z2m):
+    freezer = at_t0
+    storage(hass_storage, {"grid_entity": OUTLET, "reference_entity": REF, "quick_check": False})
+    hass.states.async_set(AC, "on")
+    hass.states.async_set(LEVEL, "80", {"unit_of_measurement": "%"})
+    _, c = await start(hass, freezer)
+    for _ in range(40):
+        freezer.tick(timedelta(seconds=5))
+        async_fire_time_changed(hass, dt_util.utcnow())
+        await hass.async_block_till_done(wait_background_tasks=True)
+    assert gets(z2m) == []
+    assert c.data["quick_check"] == {"on": False, "grid": True, "reference": True}
+    assert await c.save_settings({"quick_check": True, "quick_every_s": 60}) == {}
+    asked = len(gets(z2m))
+    for _ in range(36):  # 3 min
+        freezer.tick(timedelta(seconds=5))
+        async_fire_time_changed(hass, dt_util.utcnow())
+        await hass.async_block_till_done(wait_background_tasks=True)
+        for topic, _p in gets(z2m)[asked:]:
+            async_fire_mqtt_message(hass, (OUTLET_TOPIC if topic.startswith(OUTLET_TOPIC) else REF_TOPIC),
+                                    json.dumps({"state": "ON", "state_right": "OFF"}))
+        asked = len(gets(z2m))
+    rounds = len([g for g in gets(z2m) if g[0] == f"{OUTLET_TOPIC}/get"])
+    assert 3 <= rounds <= 4  # every 60 s, not 30

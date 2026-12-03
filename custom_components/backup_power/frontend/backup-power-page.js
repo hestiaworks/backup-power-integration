@@ -336,6 +336,18 @@ section{min-width:0}
 .dw-foot{display:flex;align-items:center;gap:12px;padding:12px 20px;font:400 13px/1.4 Barlow;color:var(--muted)}
 .dw-foot .grow{flex:1;min-width:0}
 .dw-row .area-m{display:none}
+.dw-row.idle{grid-template-columns:minmax(0,2.2fr) minmax(0,1.2fr) 120px minmax(0,2fr)}
+.dw-foot b{font-weight:600;color:var(--ink)}
+.tab-w{margin-left:8px;font:600 12px/1 Barlow;color:var(--accent-ink)}
+.log-seg{margin-left:auto}
+.sl.withseg{height:auto;overflow:visible}
+.row.log.each{padding-left:44px;background:var(--canvas)}
+.row.log.each .grow > div:first-child{color:var(--muted)}
+.log-day{padding:10px 20px;background:var(--canvas);font:600 12px/1.4 Barlow;color:var(--muted)}
+.log .grp{margin-top:6px}
+.qc-st{display:flex;align-items:center;gap:8px;margin-top:4px;font:400 13px/1.4 Barlow;color:var(--ink)}
+.qc-dot{width:8px;height:8px;border-radius:50%;background:var(--disabled);flex:none}
+.qc-dot.ok{background:var(--ok)}
 
 @container page (max-width:760px){
  .dw-top,.dw-foot{padding-left:16px;padding-right:16px}
@@ -344,6 +356,8 @@ section{min-width:0}
  .dw-row .nm{grid-area:n}.dw-row .w{grid-area:w}.dw-row .dw-bar{grid-area:b;height:6px}
  .dw-row .area,.dw-row .how,.dw-row.oth .nm .sub{display:none}
  .dw-row .area-m{display:block;grid-area:s;font:400 12px/1.3 Barlow;color:var(--muted)}
+ .dw-row.idle{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"n w" "s s"}
+ .row.log.each{padding-left:28px}
  .dw-row .area-m.unk{color:var(--pending)}
  .appbar,.tabs{padding-left:16px;padding-right:16px}
  .appbar{flex-wrap:nowrap;gap:8px}
@@ -777,6 +791,9 @@ const reachOnly = (key, id) => key === "reference_entity" || (key === "grid_enti
 /** Home Assistant's way of turning a device name into a service name. */
 const slug = (s) => String(s || "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
 // Problems: Critical, then Warning, then Info.
+// What’s drawing is a tab of this page only; the settings kit holds TABS and is shared, so it is added here.
+TABS.drawing = "Drawing";
+const TAB_NAMES = { Drawing: "What’s drawing" };
 const SEVR = { critical: 0, warning: 1, info: 2 };
 const KIND_PILL = { planned: ["Planned", "status waiting"], unplanned: ["Unplanned", "status critical"], no_cut: ["Didn’t come", "status offline"] };
 // Settings › Devices as canvas v73 groups them: Power line, Battery, and Battery details (folded).
@@ -2193,6 +2210,9 @@ class BackupPowerPage extends HTMLElement {
     else if (act === "devices") { this._set({ tab: "Settings", pk: null }); requestAnimationFrame(() => this._root.getElementById("devices")?.scrollIntoView({ block: "start", behavior: "smooth" })); }
     else if (act === "answer") this._answer(v);
     else if (act === "draw-all") this._set({ drawAll: !this._s.drawAll });
+    else if (act === "log-mode") this._set({ logAll: v === "all" });
+    else if (act === "log-open") { const o = this._s.logOpen || (this._s.logOpen = new Set()); o.has(v) ? o.delete(v) : o.add(v); this._render(); }
+    else if (act === "log-hist") { this._pk.set("hx", { period: "today" }, true); this._set({ tab: "History" }); window.scrollTo?.(0, 0); }
     else if (act === "check") this._check();
     else if (act === "find") this._find();
     else if (act === "group") { this._s.group = v; this._ck.reset("ob"); this._render(); }
@@ -2498,7 +2518,7 @@ class BackupPowerPage extends HTMLElement {
     this._lk.watch(this.isConnected && tab === "Settings" && !!this._hass);
     const body = !this._data && !this._error
       ? `<main><div class="empty">Connecting to Backup power…</div></main>`
-      : !this._data ? "<main></main>" : tab === "Now" ? this._now() : tab === "History" ? this._historyTab() : this._settingsTab();
+      : !this._data ? "<main></main>" : tab === "Now" ? this._now() : tab === "Drawing" ? this._drawingTab(this._data) : tab === "History" ? this._historyTab() : this._settingsTab();
     // The header and the tabs travel together, so on a phone they can stay at the top as one. The
     // header is drawn first: its save bar says whether the page needs room for it at the bottom.
     this._saveRoom = false;
@@ -2564,8 +2584,10 @@ class BackupPowerPage extends HTMLElement {
   }
 
   _tabs() {
-    return `<div class="tabs" role="tablist">${["Now", "History", "Settings"].map((t) =>
-      `<button class="${t === this._s.tab ? "active" : ""}" role="tab" aria-selected="${t === this._s.tab}" data-act="tab" data-v="${t}">${t}</button>`).join("")}</div>`;
+    const dw = this._data?.drawing;
+    const w = dw?.mode === "outage" && dw.total_w != null ? `<span class="tab-w">${dw.total_w} W</span>` : "";
+    return `<div class="tabs" role="tablist">${["Now", "Drawing", "History", "Settings"].map((t) =>
+      `<button class="${t === this._s.tab ? "active" : ""}" role="tab" aria-selected="${t === this._s.tab}" data-act="tab" data-v="${t}">${TAB_NAMES[t] || t}${t === "Drawing" ? w : ""}</button>`).join("")}</div>`;
   }
 
   // ---- Now ------------------------------------------------------------
@@ -2579,7 +2601,6 @@ class BackupPowerPage extends HTMLElement {
     sec.push(this._askCard(d));
     sec.push(this._problems(d));
     sec.push(this._nextCard(d));
-    sec.push(this._drawing(d));
     sec.push(this._powerNow(d));
     sec.push(this._batterySection(d));
     sec.push(this._days(d));
@@ -2731,10 +2752,32 @@ class BackupPowerPage extends HTMLElement {
       <span class="${c.pillCls}">${esc(c.pill)}</span></div>${stale}</section>`;
   }
 
-  /** What's drawing: only while the battery carries the house, and only when Settings shows it. */
-  _drawing(d) {
+  /** What's drawing, its own tab: the table while the battery carries the house, the known battery line otherwise. */
+  _drawingTab(d) {
     const t = d.drawing;
-    if (!t || !d.grid?.outage || t.total_w == null) return "";
+    if (t?.mode === "outage" && t.total_w != null) {
+      const lvl = d.battery?.level;
+      return `<main><section><div class="sl">On the battery · since ${this._hm(T(d.grid?.outage_since))}${lvl != null ? ` <span class="est">— battery ${num(lvl)} %</span>` : ""}</div>${this._drawingTable(t)}</section></main>`;
+    }
+    return `<main>${this._drawingIdle(t)}</main>`;
+  }
+
+  _drawingIdle(t) {
+    const rows = t?.rows || [];
+    const intro = `<div class="band"><div class="row tall"><div class="grow"><div>The grid is carrying the house</div><div class="sub">During an outage, while the battery carries the house, this tab shows what it is feeding: its total output, each device on the battery line that is on, and what isn’t accounted for.</div></div></div></div>`;
+    if (!rows.length) return `<section>${intro}</section><section><div class="sl">On the battery line</div><div class="band"><div class="row"><div class="grow small">Nothing worked out yet. The list is made in the next outage, three minutes in: every device still reachable while the grid is off is on the battery line.</div></div></div></section>`;
+    const how = (r) => r.kind === "measured" ? ["measured", ""] : r.kind === "learned"
+      ? [r.state === "on" ? "learned in an outage" : `≈${r.learned_w} W when on · learned in ${plural(r.outages || 1, "outage", "outages")}`, ""]
+      : ["not learned yet", " unk"];
+    const now = (r) => r.state === "unknown" ? "—" : r.w != null ? `${r.kind === "learned" ? "≈" : ""}${r.w} W` : r.state;
+    const body = rows.map((r) => { const [h, u] = how(r); return `<div class="dw-row idle"><div class="nm">${esc(r.name)}</div><div class="area small">${esc(r.area || "—")}</div><div class="w">${esc(now(r))}</div><div class="how${u}">${esc(h)}</div><div class="area-m${u}">${esc([r.area, h].filter(Boolean).join(" · "))}</div></div>`; }).join("");
+    const when = t.learned_at ? ` <span class="est">— worked out in the outages, last on ${this._dm(T(t.learned_at))} at ${this._hm(T(t.learned_at))}</span>` : "";
+    return `<section>${intro}</section><section><div class="sl">On the battery line${when}</div><div class="band">
+      <div class="dw-row idle head"><div>Device</div><div>Room</div><div class="w">Draw now</div><div>How we know</div></div>${body}
+      <div class="dw-foot"><div class="grow">${t.on_w ? `If the power went now, about <b>${t.on_w} W</b> of these would move to the battery, plus whatever isn’t on a smart device.` : "Nothing on the battery line is drawing now."}</div></div></div></section>`;
+  }
+
+  _drawingTable(t) {
     const total = t.total_w, all = !!this._s.drawAll;
     const pct = (w) => total > 0 ? Math.max(w > 0 ? 1 : 0, Math.min(100, Math.round(w / total * 100))) : 0;
     const known = Math.min(t.known_w, total), other = t.other_w ?? 0;
@@ -2754,7 +2797,7 @@ class BackupPowerPage extends HTMLElement {
     const toggle = n ? `<button class="btn sm" data-act="draw-all">${all ? `Show ${lim} W and above` : "Show all"}</button>` : "";
     const early = t.settled ? "" : `<div class="dw-foot"><div class="grow">Working out which devices are on the battery: the list fills in about 3 min into the outage.</div></div>`;
     const why = "Regular outlets, chargers, a light without a smart switch…";
-    return `<section><div class="sl">What’s drawing <span class="est">— on the reserve line, while the battery carries it</span></div><div class="band">
+    return `<div class="band">
       <div class="dw-top"><div class="dw-sum"><div><span class="big">${total}</span><span class="unit">W</span><span class="small" style="margin-left:10px">from the battery</span></div>
         <div class="small"><b>${known} W</b> known · <b class="oth">${other} W</b> not accounted for</div></div>
         <div class="dw-split" role="img" aria-label="${esc(`${total} W: ${known} W from known devices, ${other} W not accounted for`)}"><i class="dw-k" style="width:${pct(known)}%"></i><i class="dw-u" style="width:${pct(other)}%"></i></div></div>
@@ -2763,7 +2806,7 @@ class BackupPowerPage extends HTMLElement {
         <div class="dw-bar"><i class="dw-u" style="width:${pct(other)}%"></i></div><div class="w">~${other} W</div><div class="how">battery total minus the rest</div>
         <div class="area-m">${why}</div></div>
       ${rows.map(row).join("")}${early}
-      <div class="dw-foot"><div class="grow">${esc(foot)}</div>${toggle}</div></div></section>`;
+      <div class="dw-foot"><div class="grow">${esc(foot)}</div>${toggle}</div></div>`;
   }
 
   _powerNow(d) {
@@ -2927,10 +2970,66 @@ class BackupPowerPage extends HTMLElement {
   }
 
   _logSection(d) {
-    const log = [...(d.log || [])].reverse();
-    const rows = log.length ? log.map((e) => `<div class="row log"><span class="time">${this._hm(T(e.at))}</span><div class="grow"><div>${esc(e.text)}</div>${e.why ? `<div class="sub">${esc(e.why)}</div>` : ""}</div><span class="small src">${esc(e.kind)}</span></div>`).join("")
-      : `<div class="row"><div class="grow small">Nothing has happened yet today.</div></div>`;
-    return `<section><div class="sl">Today <span class="est">— what happened and why</span></div><div class="band">${rows}</div></section>`;
+    const { html, hidden, more, empty } = this._logRows([...(d.log || [])].reverse(), 10);
+    const foot = `${this._s.logAll ? "Everything today" : `${plural(hidden, "routine entry", "routine entries")} left out: schedule reads and fired events`}${more ? ` · ${more} earlier in History` : ""}`;
+    return `<section><div class="sl withseg">Today <span class="est">— what happened and why</span>${this._logSeg()}</div><div class="band">${
+      empty ? `<div class="row"><div class="grow small">Nothing has happened yet today.</div></div>` : html}
+      <div class="dw-foot"><div class="grow">${esc(foot)}</div><button class="btn sm" data-act="log-hist">Whole day in History</button></div></div></section>`;
+  }
+
+  _logSeg() {
+    const all = !!this._s.logAll;
+    return `<div class="seg log-seg" role="group" aria-label="Which entries"><button class="${all ? "" : "on"}" aria-pressed="${!all}" data-act="log-mode" data-v="key">What mattered</button><button class="${all ? "on" : ""}" aria-pressed="${all}" data-act="log-mode" data-v="all">Everything</button></div>`;
+  }
+
+  /** Log rows, newest first: routine entries left out unless Everything, runs of the same thing folded.
+   *  cap: at most this many lines (a fold is one), or 0 for all. */
+  _logRows(entries, cap = 0) {
+    const all = !!this._s.logAll, open = this._s.logOpen || (this._s.logOpen = new Set());
+    const routine = (e) => e.kind === "Event" || /^Schedule read\b/.test(e.text);
+    const shown = all ? entries : entries.filter((e) => !routine(e));
+    const hidden = entries.length - shown.length;
+    // a run: 4+ entries in a row of one kind, only two different texts between them
+    const items = [];
+    for (let i = 0; i < shown.length;) {
+      let j = i + 1;
+      const texts = new Set([shown[i].text]);
+      while (j < shown.length && shown[j].kind === shown[i].kind && (texts.has(shown[j].text) || texts.size < 2)) { texts.add(shown[j].text); j++; }
+      if (j - i >= 4 && texts.size <= 2) { items.push({ run: shown.slice(i, j) }); i = j; } else { items.push({ e: shown[i] }); i++; }
+    }
+    const row = (e, cls = "") => `<div class="row log${cls}"><span class="time">${this._hm(T(e.at))}</span><div class="grow"><div>${esc(e.text)}</div>${e.why ? `<div class="sub">${esc(e.why)}</div>` : ""}</div><span class="small src">${esc(e.kind)}</span></div>`;
+    const lines = (cap ? items.slice(0, cap) : items).map((it) => {
+      if (it.e) return row(it.e);
+      const r = it.run, newest = r[0], oldest = r[r.length - 1], key = `${oldest.kind}|${oldest.at}`, isOpen = open.has(key);
+      const starts = r.filter((e) => /^Charging started/.test(e.text)).length;
+      const title = oldest.kind === "Charging" && starts && starts < r.length ? `Charging started and stopped ${starts} times` : `${newest.text} · ${r.length} times`;
+      const why = `${this._hm(T(oldest.at))}–${this._hm(T(newest.at))}${oldest.why ? ` · ${oldest.why}` : ""}`;
+      return `<div class="row log"><span class="time">${this._hm(T(oldest.at))}</span><div class="grow"><div>${esc(title)}</div><div class="sub">${esc(why)}</div><div class="grp"><button class="btn sm" data-act="log-open" data-v="${esc(key)}" aria-expanded="${isOpen}">${isOpen ? "Hide each" : "Show each"}</button></div></div><span class="small src">${esc(oldest.kind)}</span></div>${
+        isOpen ? r.map((e) => row(e, " each")).join("") : ""}`;
+    }).join("");
+    return { html: lines, hidden, more: cap ? Math.max(0, items.length - cap) : 0, empty: !items.length };
+  }
+
+  /** History › What happened: the period's log, a heading per day, nothing trimmed. */
+  _logHistory(h) {
+    const entries = [...(h.log || [])].reverse();
+    const days = [];
+    for (const e of entries) {
+      const day = PeriodKit.dayIn(T(e.at), this._tz());
+      if (!days.length || days[days.length - 1][0] !== day) days.push([day, []]);
+      days[days.length - 1][1].push(e);
+    }
+    let hidden = 0;
+    const body = days.map(([day, es]) => {
+      const r = this._logRows(es);
+      hidden += r.hidden;
+      const [y, m, dd] = day.split("-").map(Number);
+      const name = new Date(Date.UTC(y, m - 1, dd)).toLocaleDateString("en-GB", { weekday: "long", timeZone: "UTC" });
+      return r.empty ? "" : `<div class="log-day">${name}, ${dd} ${MONTHS[m - 1]}</div>${r.html}`;
+    }).join("");
+    const foot = this._s.logAll ? "Everything for this period" : `${plural(hidden, "routine entry", "routine entries")} left out: schedule reads and fired events`;
+    return `<section><div class="sl withseg">What happened <span class="est">— and why, newest first</span>${this._logSeg()}</div><div class="band">${
+      body || `<div class="row"><div class="grow small">Nothing in this period.</div></div>`}<div class="dw-foot"><div class="grow">${esc(foot)}</div></div></div></section>`;
   }
 
   _diagnostics(d) {
@@ -3021,6 +3120,7 @@ class BackupPowerPage extends HTMLElement {
     sec.push(`<section><div class="sl">Hours without power <span class="est">— per ${this._s.group}</span></div><div class="band">${this._obChart(h, c, label)}</div></section>`);
     sec.push(`<section><div class="sl">Battery <span class="est">— level, with outages shaded</span></div><div class="band">${this._battChart(h, c, label)}</div></section>`);
     sec.push(this._outageList(h));
+    sec.push(this._logHistory(h));
     return `<main>${toolbar}${sec.join("")}</main>`;
   }
 
@@ -3219,6 +3319,20 @@ class BackupPowerPage extends HTMLElement {
     return `<button class="tog${on ? " on" : ""}" role="switch" aria-checked="${on}" aria-label="${esc(aria)}" data-act="toggle" data-v="${key}"><span class="track"></span>${on ? "On" : "Off"}</button>`;
   }
 
+  /** Settings › Devices › Power line: asking the grid plug directly (quickcheck.py on the server). */
+  _quickCheck(d) {
+    const q = this._data?.quick_check || {}, on = d.quick_check !== false, ready = q.grid && q.reference;
+    const missing = !d.reference_entity ? "Needs a Reference on Zigbee2MQTT"
+      : !q.grid && !q.reference ? "Not available: neither the grid plug nor the reference is a Zigbee2MQTT device"
+        : !q.grid ? "Not available: the grid plug isn’t a Zigbee2MQTT device" : "Not available: the reference isn’t a Zigbee2MQTT device";
+    const tog = `<button class="tog${on ? " on" : ""}" role="switch" aria-checked="${on}" aria-label="Ask the grid plug directly" data-act="toggle" data-v="quick_check"${!ready && !on ? " disabled" : ""}><span class="track"></span>${on ? "On" : "Off"}</button>`;
+    return `<div class="row tall"><div class="grow"><div>Ask the grid plug directly</div><div class="sub">A plug that loses power goes quiet, and Zigbee2MQTT notices only after a minute or more. While the battery’s AC is on, Backup power asks the grid plug and the reference for their state; the plug not answering twice while the reference does means the power is out. On top of the usual check, never instead of it.</div>
+      <div class="qc-st"><span class="qc-dot${ready ? " ok" : ""}"></span><span>${ready ? "Ready: both are Zigbee2MQTT devices" : esc(missing)}</span></div></div>${tog}</div>
+      <div class="form${on && ready ? "" : " dim"}">${this._field("Ask every", this._num("quick_every_s", d.quick_every_s, { step: 10, min: 10, max: 300, unit: "s", aria: "Ask every, seconds" }), "While the battery’s AC is on.")}</div>
+      <div class="row tall${on && ready ? "" : " dim"}"><div class="grow"><div>Ask at once when the battery gives more than ${esc(String(d.quick_draw_w ?? 30))} W</div><div class="sub">${d.power_out_entity ? "With the grid on, the battery gives almost nothing; more than this usually means it just took over. Off: only the regular asks above." : "Needs Output power in Battery details."}</div></div>${this._tog("quick_on_draw", d.quick_on_draw !== false, "Ask at once when the battery gives more")}</div>
+      <div class="form${on && ready && d.quick_on_draw !== false ? "" : " dim"}">${this._field("Battery output", this._num("quick_draw_w", d.quick_draw_w, { step: 10, min: 10, max: 500, unit: "W", aria: "Ask at once above, watts" }))}</div>`;
+  }
+
   _seg(key, value, aria) {
     return `<div class="seg" role="group" data-field="${key}" aria-label="${esc(aria)}">${[["off", "Turn AC off"], ["keep", "Keep AC on"]].map(([v, l]) =>
       `<button class="${value === v ? "on" : ""}" aria-pressed="${value === v}" data-act="set" data-v="${key}|${v}">${l}</button>`).join("")}</div>${ferrHtml(this._fieldErrFor(key))}`;
@@ -3273,7 +3387,7 @@ class BackupPowerPage extends HTMLElement {
     const detOpen = this._detailsOpen();
     const picked = DEVICE_DETAILS.filter(([key]) => d[key]).length;
     sec.push(`<section id="devices"><div class="sl">Devices <span class="est">— works with any battery that has an AC output switch</span></div>${
-      DEVICE_GROUPS.map(([title, rows]) => `<div class="dg-h">${esc(title)}</div><div class="band">${rows.map(devRow).join("")}</div>`).join("")}
+      DEVICE_GROUPS.map(([title, rows]) => `<div class="dg-h">${esc(title)}</div><div class="band">${rows.map(devRow).join("")}${title === "Power line" ? this._quickCheck(d) : ""}</div>`).join("")}
       <div class="dg-h">Battery details</div><div class="band dd-band"><button type="button" class="dg-tog" aria-expanded="${detOpen}" data-act="dev-details"><span class="chev" aria-hidden="true">▸</span><span><b>Battery details</b><span class="est"> · ${picked} of ${DEVICE_DETAILS.length} picked · temperature, health, power, limits…</span></span></button>${
         detOpen ? DEVICE_DETAILS.map(devRow).join("") : ""}</div></section>`);
     // Before / when the power goes / when it doesn't come
@@ -3288,9 +3402,8 @@ class BackupPowerPage extends HTMLElement {
       this._field("Ask to turn AC off after", this._num("off_wait_min", d.off_wait_min, { min: 1, max: 240, unit: "min past the planned start", aria: "Ask after, minutes past the planned start" }), "Home Assistant stays on either way: the grid is still there.")}${
       this._field("Wait for an answer", this._num("off_answer_min", d.off_answer_min, { min: 1, max: 240, unit: "min", aria: "Wait for an answer, outage didn’t come" }))}${
       this._field("If nobody answers", this._seg("off_answer", d.off_answer, "If nobody answers, outage didn’t come"))}</div></div></section>`);
-    sec.push(`<section><div class="sl">What’s drawing <span class="est">— the table on Now while the battery carries the house</span></div><div class="band">
-      <div class="row tall"><div class="grow"><div>Show what’s drawing on Now</div><div class="sub">Only during an outage, while the battery carries the house. With the grid there, Now looks as it does today.</div></div>${this._tog("drawing_show", d.drawing_show !== false, "Show what’s drawing on Now")}</div>
-      <div class="form${d.drawing_show !== false ? "" : " dim"}">${this._field("Show devices that draw at least", this._num("drawing_min_w", d.drawing_min_w, { step: 5, min: 0, max: 500, unit: "W", aria: "Show devices that draw at least, watts" }), "Smaller ones fold into one line under the table, with Show all. “Not accounted for” always shows.")}</div></div></section>`);
+    sec.push(`<section><div class="sl">What’s drawing <span class="est">— the tab’s table while the battery carries the house</span></div><div class="band">
+      <div class="form">${this._field("Show devices that draw at least", this._num("drawing_min_w", d.drawing_min_w, { step: 5, min: 0, max: 500, unit: "W", aria: "Show devices that draw at least, watts" }), "Smaller ones fold into one line under the table, with Show all. “Not accounted for” always shows.")}</div></div></section>`);
     // Who is asked
     const phones = [...(this._settings?.phones || []), ...(d.phones || [])].filter((x, i, a) => a.indexOf(x) === i);
     const have = new Set(d.phones || []);

@@ -30,7 +30,8 @@ class _Round:
 
 
 class QuickCheck:
-    def __init__(self) -> None:
+    def __init__(self, every_s: float = CHECK_EVERY.total_seconds(), draw_w: float | None = DRAW_W) -> None:
+        self.configure(every_s, draw_w)
         self._round: _Round | None = None
         self._last_sent: datetime | None = None
         self._misses = 0
@@ -51,8 +52,13 @@ class QuickCheck:
         elif self._round is not None:
             self._round.reference = True
 
+    def configure(self, every_s: float, draw_w: float | None) -> None:
+        """Settings › Devices: how often to ask, and the battery output that asks at once (None: never)."""
+        self._every = timedelta(seconds=every_s)
+        self._draw_w = None if draw_w is None else float(draw_w)
+
     def reset(self) -> None:
-        self.__init__()
+        self.__init__(self._every.total_seconds(), self._draw_w)
 
     def step(self, now: datetime, ac_on: bool | None, out_w: float | None, device_down: bool) -> bool:
         """Ends a round that has waited long enough; True when a new one should go out now.
@@ -76,11 +82,11 @@ class QuickCheck:
             return False
         if ac_on is not True or device_down:
             return False
-        drawing = out_w is not None and out_w > DRAW_W
+        drawing = self._draw_w is not None and out_w is not None and out_w > self._draw_w
         if self.silent_since is not None:
-            gap = CHECK_EVERY  # already found: only watching for it to answer again
+            gap = self._every  # already found: only watching for it to answer again
         else:
-            gap = REPLY_WAIT if drawing or self._misses else CHECK_EVERY
+            gap = REPLY_WAIT if drawing or self._misses else self._every
         if self._last_sent is not None and now - self._last_sent < gap:
             return False
         self._round = _Round(now)

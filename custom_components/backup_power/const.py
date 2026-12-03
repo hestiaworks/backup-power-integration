@@ -1,7 +1,7 @@
 """Names and defaults for Backup power."""
 
 DOMAIN = "backup_power"
-VERSION = "0.3.1"
+VERSION = "0.4.0"
 
 # The sidebar page.
 PAGE_COMPONENT = "backup-power-page"
@@ -47,8 +47,12 @@ DEFAULT_BATTERY_HOT_C = 45
 DEFAULT_BATTERY_COLD_C = 0
 DEFAULT_BATTERY_HEALTH_PCT = 80
 
-DEFAULT_DRAWING_SHOW = True  # the What's drawing table on Now, during an outage
-DEFAULT_DRAWING_MIN_W = 20  # devices drawing less fold into one line
+DEFAULT_DRAWING_MIN_W = 20  # What's drawing: devices drawing less fold into one line
+
+DEFAULT_QUICK_CHECK = True  # ask the grid plug directly through Zigbee2MQTT (quickcheck.py)
+DEFAULT_QUICK_EVERY_S = 30  # while the battery's AC is on
+DEFAULT_QUICK_ON_DRAW = True  # off: only the regular asks, the battery's output never asks sooner
+DEFAULT_QUICK_DRAW_W = 30  # the battery giving more than this: ask at once
 
 DEFAULT_COMMAND_VERIFY_S = 30
 DEFAULT_COMMAND_TRIES = 3

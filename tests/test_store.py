@@ -177,3 +177,15 @@ async def test_log_keeps_why(hass, hass_storage):
     entries = h.log(NOW, NOW + timedelta(seconds=1))
     assert entries[0]["why"] == "Planned outage in 10 min"
     assert "why" not in entries[1]
+
+
+async def test_the_old_show_on_now_switch_is_dropped(hass, hass_storage):
+    # 0.3.0 had "Show what's drawing on Now"; 0.4.0 makes it a tab of its own.
+    hass_storage["backup_power"] = {
+        "version": 1, "key": "backup_power", "data": {"settings": {"drawing_show": False, "drawing_min_w": 40}},
+    }
+    store = BackupPowerStore(hass)
+    await store.async_load()
+    assert "drawing_show" not in store.settings and store.settings["drawing_min_w"] == 40
+    assert store.settings["quick_check"] is True and store.settings["quick_every_s"] == 30
+    assert store.settings["quick_on_draw"] is True and store.settings["quick_draw_w"] == 30

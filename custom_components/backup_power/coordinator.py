@@ -35,7 +35,7 @@ from homeassistant.util import dt as dt_util
 from . import battery, energy
 from .asking import CLOSE_TITLE, TEST_NOTIFICATION, AskTargets, Asker, panel_devices
 from .charging import ChargeSettings, Charging
-from .drawing import Knowledge, gather
+from .drawing import Knowledge, gather, idle
 from .flow import (
     AcOff, AcOn, Ask, CloseQuestion, FireEvent, Flow, FlowSettings, NotAsked, Notice, Question,
     RecordOutage, StopRetry, WriteNote,
@@ -51,7 +51,7 @@ from .view import (
     result_text, runtime_min, state_of, switch_of, to_float, watts_of,
 )
 from .volyn import Window
-from .zigbee import ZigbeeLink
+from .zigbee import ZigbeeLink, target_of
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -149,7 +149,8 @@ class BackupPowerCoordinator:
         self._test_q: Question | None = None  # the test question waiting for an answer
         self._test_targets: AskTargets | None = None
         self._test_send: asyncio.Task | None = None  # the test's ask, still going out
-        self.quick = QuickCheck()  # asking the grid device directly (quickcheck.py)
+        self.quick = QuickCheck(s["quick_every_s"], s["quick_draw_w"] if s["quick_on_draw"] else None)  # asking the grid device directly (quickcheck.py)
+        self.quick_ready: dict[str, bool] = {"grid": False, "reference": False}  # both on Zigbee2MQTT?
         self.zigbee = ZigbeeLink(hass, self._heard)
         self._reply_unsub: Callable[[], None] | None = None
         self.drawing = Knowledge(store.extra.get("drawing"))  # what the battery carries (drawing.py)
@@ -333,7 +334,12 @@ class BackupPowerCoordinator:
     async def _ask_directly(self, now: datetime, inputs: GridInputs, ac: bool | None) -> None:
         """The extra, faster check of quickcheck.py: only when both devices are Zigbee2MQTT ones."""
         s = self.settings
-        if not await self.zigbee.resolve(s.get("grid_entity"), s.get("reference_entity")):
+        self.quick_ready = {"grid": target_of(self.hass, s.get("grid_entity")) is not None,
+                            "reference": target_of(self.hass, s.get("reference_entity")) is not None}
+        self.quick.configure(s["quick_every_s"], s["quick_draw_w"] if s["quick_on_draw"] else None)
+        if not s["quick_check"] or not await self.zigbee.resolve(s.get("grid_entity"), s.get("reference_entity")):
+            if not s["quick_check"]:
+                self.zigbee.stop()
             self.quick.reset()
             return
         down = self.detector.device_says(inputs) == "lost"
@@ -451,18 +457,19 @@ class BackupPowerCoordinator:
         self._notify()
 
     def _drawing(self, now: datetime) -> None:
-        """During an outage with AC on: who the battery carries, learned as it goes."""
+        """What's drawing: during an outage with AC on, who the battery carries, learned as it goes;
+        otherwise the devices known to be on the battery line."""
         s = self.settings
-        if self.reading.state != "lost" or switch_of(self.hass, s, "ac_entity") is not True:
-            if self.drawing_table is not None:
-                self.drawing.end_outage()
-                self.drawing_table = None
-            return
         battery = {s.get(k) for k in ("ac_entity", "level_entity", *_DETAIL_ENTITIES)} - {None}
         try:
             devs = gather(self.hass, battery)
         except Exception:  # noqa: BLE001 - only a view: the outage handling goes on without it
             _LOGGER.exception("Backup power: reading the devices for What's drawing failed")
+            return
+        if self.reading.state != "lost" or switch_of(self.hass, s, "ac_entity") is not True:
+            if self.drawing_table is not None and self.drawing_table.get("mode") == "outage":
+                self.drawing.end_outage()
+            self.drawing_table = idle(self.drawing, devs)
             return
         out_w = watts_of(state_of(self.hass, s, "power_out_entity"))
         self.drawing.observe(now, self.reading.since, devs, out_w)

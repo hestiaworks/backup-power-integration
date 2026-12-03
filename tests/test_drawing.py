@@ -137,7 +137,7 @@ async def test_gather_reads_devices_from_the_registries(hass):
     assert got["Washer outlet"].reachable is False
 
 
-async def test_now_gets_the_table_only_on_battery(hass, hass_storage, at_t0, notify):
+async def test_the_tab_gets_the_table_on_battery_and_the_known_list_otherwise(hass, hass_storage, at_t0, notify):
     from .test_coordinator import AC, GRID, advance, house, start, storage
 
     freezer = at_t0
@@ -146,20 +146,34 @@ async def test_now_gets_the_table_only_on_battery(hass, hass_storage, at_t0, not
     house(hass, ac="on")
     _, c = await start(hass, freezer)
     await advance(hass, freezer, 150)
-    assert c.data["drawing"] is None  # the grid is there
+    assert c.data["drawing"] == {"mode": "idle", "rows": [], "on_w": 0, "learned_at": None}
     hass.states.async_set(GRID, "unavailable")
     hass.states.async_set("sensor.battery_out", "469", {"unit_of_measurement": "W"})
     await advance(hass, freezer, 45)
     assert c.reading.state == "lost"
     t = c.data["drawing"]
-    assert t["total_w"] == 469 and t["other_w"] == 469 and t["min_w"] == 20
-    assert await c.save_settings({"drawing_show": False, "drawing_min_w": 30}) == {}
-    await advance(hass, freezer, 15)
-    assert c.data["drawing"] is None  # switched off in Settings
-    assert await c.save_settings({"drawing_show": True}) == {}
+    assert t["mode"] == "outage" and t["total_w"] == 469 and t["other_w"] == 469 and t["min_w"] == 20
+    assert await c.save_settings({"drawing_min_w": 30}) == {}
     await advance(hass, freezer, 15)
     assert c.data["drawing"]["min_w"] == 30
     assert await c.save_settings({"drawing_min_w": 501}) != {}
     hass.states.async_set(AC, "off")
     await advance(hass, freezer, 15)
-    assert c.data["drawing"] is None  # AC off: the battery carries nothing
+    assert c.data["drawing"]["mode"] == "idle"  # AC off: the battery carries nothing
+
+
+def test_idle_lists_the_known_battery_line():
+    from custom_components.backup_power.drawing import idle
+
+    k = Knowledge({"reserve": {"a": "2026-12-03T14:40:00+00:00", "b": "x", "c": "x", "d": "x"},
+                   "learned": {"b": {"w": 85.2, "n": 2}}})
+    devs = [dev("a", 46), dev("b", None, on=False, metered=False), dev("c", None, on=True, metered=False),
+            dev("d", None, metered=True, reachable=False), dev("e", 300)]
+    got = idle(k, devs)
+    rows = {r["id"]: r for r in got["rows"]}
+    assert set(rows) == {"a", "b", "c", "d"}  # e isn't on the battery line
+    assert (rows["a"]["state"], rows["a"]["w"], rows["a"]["kind"]) == ("on", 46, "measured")
+    assert (rows["b"]["state"], rows["b"]["w"], rows["b"]["learned_w"], rows["b"]["outages"]) == ("off", None, 85, 2)
+    assert (rows["c"]["state"], rows["c"]["w"], rows["c"]["kind"]) == ("on", None, "unknown")
+    assert rows["d"]["w"] is None
+    assert got["on_w"] == 46 and got["rows"][0]["id"] == "a"

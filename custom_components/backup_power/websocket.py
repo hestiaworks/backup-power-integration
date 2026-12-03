@@ -261,6 +261,7 @@ async def _history(hass: HomeAssistant, runtime, start: datetime, end: datetime,
         "outages": [_outage(r) for r in sorted(records, key=lambda r: r["started"], reverse=True)],
         "bars": bars(records, start, end, group),
         "kpis": kpis,
+        "log": [{**e, "at": iso(e["at"])} for e in c.history.log(start, end)],
         "battery": {"level": level, "grid_off": [
             {"start": iso(r["started"]), "end": iso(r["ended"]), "planned": bool(r.get("planned")),
              "ac_kept_on": bool(r.get("ac_kept_on"))} for r in sorted(real, key=lambda r: r["started"])]},
