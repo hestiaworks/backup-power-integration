@@ -69,7 +69,11 @@ def _countdown(q: Question, label: str | None = None) -> dict[str, str]:
 
 def panel_devices(hass: HomeAssistant) -> list[dr.DeviceEntry]:
     """Every device nspanel_companion identifies as a panel: what the page lists and what questions go to."""
-    return [d for d in dr.async_get(hass).devices.values()
+    # Among nspanel_companion's own devices: reading the whole registry through
+    # `.devices` is deprecated and stops working in Home Assistant 2027.9.
+    reg = dr.async_get(hass)
+    return [d for entry in hass.config_entries.async_entries(PANELS_DOMAIN)
+            for d in dr.async_entries_for_config_entry(reg, entry.entry_id)
             if any(len(i) >= 2 and i[0] == PANELS_DOMAIN for i in d.identifiers)]
 
 

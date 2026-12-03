@@ -364,3 +364,23 @@ async def test_panel_listener_starts_once_and_stops(hass: HomeAssistant):
     press_panel(hass, "backup_power_q2", "KEEP")
     await hass.async_block_till_done()
     assert len(answers) == 1
+
+
+async def test_panel_devices_does_not_read_the_whole_registry(hass: HomeAssistant, monkeypatch):
+    """Reading device_registry.devices is deprecated and stops working in Home Assistant 2027.9."""
+    from homeassistant.helpers import device_registry as dr
+    from custom_components.backup_power.asking import panel_devices
+
+    ids = add_panels(hass, "hall", "kitchen")
+    reg = dr.async_get(hass)
+    real = reg.devices
+
+    class NoMapping:
+        """Only the supported lookups Home Assistant's own helpers use; reading it as a dict fails."""
+        def get_devices_for_config_entry_id(self, entry_id):
+            return real.get_devices_for_config_entry_id(entry_id)
+
+    with monkeypatch.context() as m:  # back before teardown, which saves the registry
+        m.setattr(reg, "devices", NoMapping())
+        found = panel_devices(hass)
+    assert sorted(d.id for d in found) == sorted(ids)
