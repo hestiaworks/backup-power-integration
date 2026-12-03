@@ -690,7 +690,8 @@ const reading = (st) => {
 };
 /** Plugs and sensors that only have to answer: "Reachable" says so, "On" / "Off" would not (only "unavailable" counts as gone). */
 const reach = (st) => !st || st.state === "unknown" ? "—" : st.state === "unavailable" ? "Not reachable" : "Reachable";
-const REACH_ONLY = ["grid_entity", "reference_entity"];
+/** Which devices only have to answer: the Reference, and a Grid plug that is not a binary_sensor (grid.py reads a binary_sensor's on / off as the grid). */
+const reachOnly = (key, id) => key === "reference_entity" || (key === "grid_entity" && !String(id || "").startsWith("binary_sensor."));
 /** Home Assistant's way of turning a device name into a service name. */
 const slug = (s) => String(s || "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
 // Problems: Critical, then Warning, then Info.
@@ -2728,7 +2729,7 @@ class BackupPowerPage extends HTMLElement {
       if (!s[key]) { if (key === "grid_entity") row(title, "Not picked · Settings › Devices", ""); continue; }
       const st = this._state(s[key]);
       const ok = st && !["unavailable", "unknown"].includes(st.state);
-      row(title, REACH_ONLY.includes(key) ? `${s[key]} · ${reach(st)}` : `${s[key]} · ${st ? st.state : "missing"} · ${ok ? "reporting" : "not reporting"}`, st?.last_changed ? `changed ${this._when(Date.parse(st.last_changed) / 1000)}` : "");
+      row(title, reachOnly(key, s[key]) ? `${s[key]} · ${reach(st)}` : key === "grid_entity" ? `${s[key]} · ${reading(st)}` : `${s[key]} · ${st ? st.state : "missing"} · ${ok ? "reporting" : "not reporting"}`, st?.last_changed ? `changed ${this._when(Date.parse(st.last_changed) / 1000)}` : "");
     }
     row("Battery connection", b.reachable ? "Online · updates about every minute" : `Offline${b.connection ? ` · ${b.connection}` : ""} · since ${this._hm(T(b.unreachable_since))}`, b.last_seen ? `last ${this._hm(T(b.last_seen))}` : "");
     const ev = this._lastLog(/^backup_power_restored fired/);
@@ -3040,7 +3041,7 @@ class BackupPowerPage extends HTMLElement {
             : `<div class="small" style="padding:10px 12px">Nothing of that kind${q ? " matches" : " in this house"}.</div>`}</div></div>`;
       }
       return `<div class="devw" data-field="${key}"><div class="drow"><span class="dn">${esc(name)}</span><span class="did">${esc(cur || "")}</span>`
-        + `<span class="dv${cur ? "" : " np"}">${esc(cur ? (REACH_ONLY.includes(key) ? reach(this._state(cur)) : reading(this._state(cur))) : "Not picked")}</span>`
+        + `<span class="dv${cur ? "" : " np"}">${esc(cur ? (reachOnly(key, cur) ? reach(this._state(cur)) : reading(this._state(cur))) : "Not picked")}</span>`
         + `<span class="info-wrap"><button type="button" class="info" aria-label="About ${esc(name)}" aria-expanded="${info}" data-act="dev-info" data-v="${key}">i</button></span>`
         + (opt && cur ? `<button type="button" class="btn sm quiet xb" aria-label="Clear ${esc(name)}" data-act="pk-clear" data-v="${key}">✕</button>` : `<span class="slot"></span>`)
         + `<button type="button" class="btn sm quiet pkb" aria-expanded="${open}" data-act="pk-open" data-v="${key}">${cur ? "Change" : "Pick"}</button>`

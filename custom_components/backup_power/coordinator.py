@@ -499,7 +499,8 @@ class BackupPowerCoordinator:
             test = self._test_q
             self._test_q = None
             self._set_test(status="cancelled", reason="A real question was asked")
-            self._spawn(self._close_test(test, "Test question cancelled — a real question was asked"))
+            self._spawn(self._close_test(test, "Test question cancelled — a real question was asked",
+                                         self._test_send, self._test_targets))
 
     async def _record_no_cut(self, q: Question) -> None:
         """A planned cut that did not come is a history record too (no minutes out), so the page can list it."""
@@ -783,12 +784,17 @@ class BackupPowerCoordinator:
                 self._test_send = None
         return dict(self.test)
 
-    async def _close_test(self, q: Question, text: str) -> None:
-        """Clear the test everywhere, once its own send has finished (or the clear could come first)."""
-        send = self._test_send
+    async def _close_test(self, q: Question, text: str, send: asyncio.Task | None = None,
+                          targets: AskTargets | None = None) -> None:
+        """Clear the test everywhere, once its own send has finished (or the clear could come first).
+
+        `send` and `targets` are the test's own, captured by the caller: a newer test may replace them.
+        The wait is bounded by `_call`'s 20 s timeout per target.
+        """
+        send = send or self._test_send
         if send is not None and not send.done():
             await asyncio.wait([send])
-        await self.asker.close(q, text, self._test_targets, notification_id=TEST_NOTIFICATION)
+        await self.asker.close(q, text, targets or self._test_targets, notification_id=TEST_NOTIFICATION)
 
     async def _test_answer(self, question_id: str, answer: str, by: str) -> bool:
         q = self._test_q
@@ -815,7 +821,7 @@ class BackupPowerCoordinator:
             return
         self._test_q = None
         self._set_test(status="expired")
-        self._spawn(self._close_test(q, "Test question: no answer in 10 min"))
+        self._spawn(self._close_test(q, "Test question: no answer in 10 min", self._test_send, self._test_targets))
 
     async def check_schedule(self) -> FetchResult | None:
         address = self._address()
