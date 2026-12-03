@@ -24,6 +24,11 @@ class StateSensor(BackupPowerEntity, SensorEntity):
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_options = [s.value for s in State]
     _attr_icon = "mdi:home-battery"
+    # what the panels read moves often and is of no use as history: keep it out of the recorder
+    _unrecorded_attributes = frozenset({
+        "power_out_w", "actual_today", "planned_window", "off_since", "battery_level", "runtime_min", "ac_on",
+        "charging", "problems",
+    })
 
     def __init__(self, runtime) -> None:
         super().__init__(runtime, "state", "State")
@@ -35,20 +40,21 @@ class StateSensor(BackupPowerEntity, SensorEntity):
     @property
     def extra_state_attributes(self):
         grid, battery = self.data.get("grid") or {}, self.data.get("battery") or {}
-        power_in, runtime = battery.get("power_in"), battery.get("runtime_min")
+        power_in, power_out = battery.get("power_in"), battery.get("power_out")
+        runtime = battery.get("runtime_min")
         attrs: dict = {
             "grid": grid.get("state") or "unknown", "off_since": grid.get("outage_since"),
             "planned_window": self.data.get("planned_window"), "battery_level": battery.get("level"),
             "charging": None if power_in is None else power_in > 0,
-            "runtime_min": None if runtime is None else round(runtime), "problems": len(self.data.get("problems") or []),
-            "ac_on": battery.get("ac_on"), "power_out_w": battery.get("power_out"),
+            "runtime_min": None if runtime is None else 5 * round(runtime / 5), "problems": len(self.data.get("problems") or []),
+            "ac_on": battery.get("ac_on"), "power_out_w": None if power_out is None else 10 * round(power_out / 10),
             "actual_today": self.data.get("actual_today") or [],
         }
         q = self.data.get("question")
         if q:
             attrs.update(question_id=q["id"], kind=q["kind"], title=q["title"], message=q["message"],
                          deadline=q["deadline"], answers=["keep", "off"])
-        retry = (self.data.get("battery") or {}).get("off_retry_question_id")
+        retry = battery.get("off_retry_question_id")
         if retry:
             attrs["off_retry_question_id"] = retry
         return attrs

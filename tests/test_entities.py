@@ -161,3 +161,43 @@ async def test_state_attributes_for_panels(hass, hass_storage, at_t0, notify):
     hass.states.async_set("sensor.power_in", "unknown")
     await advance(hass, freezer, 15)
     assert hass.states.get("sensor.backup_power_state").attributes["charging"] is None
+
+
+async def test_panel_attributes_are_coarse_and_unrecorded(hass, hass_storage, at_t0, notify):
+    storage(hass_storage, {"power_out_entity": "sensor.power_out"})
+    Switches(hass)
+    house(hass)
+    hass.states.async_set("sensor.power_out", "312.4")
+    entry, c = await start(hass, at_t0)
+    sensor = hass.data["entity_components"]["sensor"].get_entity("sensor.backup_power_state")
+    assert sensor.extra_state_attributes["power_out_w"] == 310
+    assert "grid" not in sensor._unrecorded_attributes and "question_id" not in sensor._unrecorded_attributes
+    assert {"power_out_w", "actual_today", "planned_window", "off_since", "battery_level", "runtime_min",
+            "ac_on", "charging", "problems"} == set(sensor._unrecorded_attributes)
+    for raw, want in ((0, 0), (4, 0), (5, 0), (306, 310)):
+        c.data["battery"]["power_out"] = raw
+        assert sensor.extra_state_attributes["power_out_w"] == want
+    c.data["battery"]["power_out"] = None
+    assert sensor.extra_state_attributes["power_out_w"] is None
+    for raw, want in ((None, None), (122.0, 120), (123, 125), (2, 0), (47.6, 50)):
+        c.data["battery"]["runtime_min"] = raw
+        assert sensor.extra_state_attributes["runtime_min"] == want
+
+
+async def test_queue_windows_are_iso_lists(hass, hass_storage, at_t0, notify):
+    from custom_components.backup_power.volyn import Window
+    from .test_coordinator import ADDRESS, fetched
+
+    w = Window(T0 + timedelta(hours=5), T0 + timedelta(hours=8), frozenset({"2.1"}))
+    storage(hass_storage, ADDRESS)
+    Switches(hass)
+    house(hass)
+    entry, c = await start(hass, at_t0, fetched([w]))
+    await c.check_schedule()
+    await hass.async_block_till_done()
+    attrs = hass.states.get("sensor.backup_power_queue").attributes
+    assert isinstance(attrs["today"], list) and isinstance(attrs["tomorrow"], list)
+    for item in attrs["today"] + attrs["tomorrow"]:
+        assert set(item) == {"start", "end", "queues"}
+        assert dt_util.parse_datetime(item["start"]) and dt_util.parse_datetime(item["end"])
+    assert attrs["today"] == [{"start": view.iso(w.start), "end": view.iso(w.end), "queues": ["2.1"]}]
