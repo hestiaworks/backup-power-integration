@@ -2093,7 +2093,11 @@ class BackupPowerPage extends HTMLElement {
     }
     else if (act === "pn-mode" && d) {
       if (v === "all") { this._s.pnMemo = Array.isArray(d.panels) ? d.panels : this._s.pnMemo; d.panels = "all"; }
-      else d.panels = this._s.pnMemo || this._panelDevices().map((p) => p.id);
+      else {
+        const known = this._panelDevices().map((p) => p.id);
+        // Until the panels are known, keep what was chosen rather than turning it into an empty list.
+        d.panels = this._s.pnMemo || (known.length ? known : Array.isArray(this._settings?.panels) ? this._settings.panels : []);
+      }
       this._render();
     }
     else if (act === "pn-dev" && d && Array.isArray(d.panels)) {

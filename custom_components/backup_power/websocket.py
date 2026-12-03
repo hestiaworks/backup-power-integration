@@ -14,12 +14,12 @@ from typing import Any
 import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers import device_registry as dr
 from homeassistant.loader import async_get_custom_components
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN, VERSION
 from . import energy
+from .asking import panel_devices
 from .coordinator import TestRefused
 from .energy import series as _series
 from .services import LINKABLE
@@ -394,7 +394,7 @@ async def ws_links(hass, connection, msg) -> None:
                "needs": None, "newer": None, "facts": {"at": None}}
         if domain == "nspanel_companion":
             # The page's "used for questions · <version> · <n> panels": each panel is a device of its own.
-            panels = [d for d in dr.async_get(hass).devices.values() if any(i[0] == domain for i in d.identifiers)]
+            panels = panel_devices(hass)
             row["panels"] = len(panels)
             row["panel_devices"] = [{"id": d.id, "name": d.name_by_user or d.name or d.id} for d in panels]
         modules.append(row)

@@ -75,6 +75,7 @@ async def test_missing_keys_filled_unknown_kept(hass, hass_storage):
     assert store.settings["lead_min"] == 20
     assert store.settings["keep_answer_min"] == const.DEFAULT_KEEP_ANSWER_MIN
     assert store.settings["future_option"] == 7
+    assert store.settings["panels"] == "all"  # a file from before the choice existed asks every panel
     await store.async_save()
     assert hass_storage["backup_power"]["data"]["settings"]["future_option"] == 7
 

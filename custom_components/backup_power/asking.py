@@ -47,6 +47,12 @@ def _actions(q: Question) -> list[dict[str, str]]:
     return [off, keep] if q.kind == "off" else [keep, off]
 
 
+def panel_devices(hass: HomeAssistant) -> list[dr.DeviceEntry]:
+    """Every device nspanel_companion identifies as a panel: what the page lists and what questions go to."""
+    return [d for d in dr.async_get(hass).devices.values()
+            if any(len(i) >= 2 and i[0] == PANELS_DOMAIN for i in d.identifiers)]
+
+
 class Asker:
     def __init__(
         self,
@@ -105,11 +111,7 @@ class Asker:
 
     def _panel_devices(self) -> list[str]:
         """Every device nspanel_companion identifies as a panel (its notify needs a target)."""
-        return [
-            d.id
-            for d in dr.async_get(self.hass).devices.values()
-            if any(len(i) >= 2 and i[0] == PANELS_DOMAIN for i in d.identifiers)
-        ]
+        return [d.id for d in panel_devices(self.hass)]
 
     async def _panels_send(
         self, message: str, importance: str, title: str, only: list[str] | None = None
