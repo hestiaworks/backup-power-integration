@@ -992,8 +992,11 @@ class ChartKit {
     const stack = e.target.closest?.("[data-ck]");
     if (!stack || !this.cfg[stack.dataset.ck]) return;
     const key = stack.dataset.ck;
-    if (!this.g || this.g.key !== key) this.g = { key, pointers: new Map() };
+    // A first finger starts a new gesture. A finger whose lift never reached the page (the element
+    // under it redrawn mid-drag) must not linger and turn this tap into a pinch.
+    if (!this.g || this.g.key !== key || e.isPrimary) this.g = { key, pointers: new Map() };
     const g = this.g;
+    try { stack.setPointerCapture(e.pointerId); } catch (_) { /* not every browser allows it here */ }
     g.pointers.set(e.pointerId, { x: e.clientX, x0: e.clientX });
     for (const p of g.pointers.values()) p.x0 = p.x;
     const w = this.win(key);
