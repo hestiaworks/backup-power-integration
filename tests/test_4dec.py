@@ -137,3 +137,16 @@ async def test_the_log_says_what_changed(hass, hass_storage, at_t0, notify):
     got = [t for t, _ in texts(c)][-2:]
     assert sorted(got) == sorted([f"New planned outage {hm(later.start)}–{hm(later.end)}",
                                   f"{hm(W.start)}–{hm(W.end)} taken off the schedule"])
+
+
+async def test_a_read_after_a_failed_one_says_so(hass, hass_storage, at_t0, notify):
+    from custom_components.backup_power.schedule import FetchResult
+    storage(hass_storage, {**ADDRESS})
+    Switches(hass)
+    house(hass)
+    _, c = await start(hass, at_t0, fetched([W]))
+    c.source.fetch.return_value = FetchResult(False, T0, None, (), 0, (), (), "The site answered HTTP 502")
+    await c.check_schedule()
+    c.source.fetch.return_value = fetched([W])
+    await c.check_schedule()
+    assert [t for t, _ in texts(c)][-2:] == ["Couldn’t read the schedule", "Schedule read again"]

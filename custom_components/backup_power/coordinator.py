@@ -1054,6 +1054,8 @@ class BackupPowerCoordinator:
             elif self._schedule_fail_since is None:
                 self._schedule_fail_since = now
             if result.ok:
+                if not before[1] and not first:
+                    await self._log(now, "Schedule read again", "The site answers again", "Schedule")
                 await self._log_changes(now, before[0], result, first)
             elif before[1]:
                 await self._log(now, "Couldn’t read the schedule", result.error, "Schedule")

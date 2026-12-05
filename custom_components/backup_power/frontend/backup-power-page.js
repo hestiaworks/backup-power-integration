@@ -3290,6 +3290,7 @@ class BackupPowerPage extends HTMLElement {
   _outageList(h) {
     const s = this._saved();
     const ac = (o) => {
+      if (o.ac_note) return o.ac_note;  // written by hand when a record was corrected afterwards
       const by = o.answered_by;
       if (o.kind === "no_cut") {
         if (o.decision === "keep") return by ? `Kept on · you, ${by}` : "Kept on · nobody answered";

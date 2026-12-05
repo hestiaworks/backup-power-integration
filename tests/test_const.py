@@ -19,4 +19,4 @@ def test_const_version_matches_manifest():
     from pathlib import Path
 
     manifest = json.loads((Path(const.__file__).parent / "manifest.json").read_text())
-    assert const.VERSION == manifest["version"] == "0.4.5"
+    assert const.VERSION == manifest["version"] == "0.4.6"
