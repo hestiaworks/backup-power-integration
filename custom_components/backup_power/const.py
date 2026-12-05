@@ -1,7 +1,7 @@
 """Names and defaults for Backup power."""
 
 DOMAIN = "backup_power"
-VERSION = "0.4.4"
+VERSION = "0.4.5"
 
 # The sidebar page.
 PAGE_COMPONENT = "backup-power-page"
@@ -23,6 +23,8 @@ DEFAULT_STREET = ""
 DEFAULT_HOUSE = ""
 
 DEFAULT_REFRESH_MIN = 30
+DEFAULT_NEAR_CHECKS = True  # also read the schedule 15/10/5 min before and 5/10/15 min after a planned start
+DEFAULT_NEAR_REMOVED_EVERY_MIN = 10  # taken off near its start: read this often until its old end
 DEFAULT_STALE_HOURS = 3
 DEFAULT_LEAD_MIN = 10  # AC on this long before a planned outage
 DEFAULT_KEEP_ANSWER_MIN = 5  # time to answer "keep AC on?"
@@ -53,6 +55,11 @@ DEFAULT_QUICK_CHECK = True  # ask the grid plug directly through Zigbee2MQTT (qu
 DEFAULT_QUICK_EVERY_S = 30  # while the battery's AC is on
 DEFAULT_QUICK_ON_DRAW = True  # off: only the regular asks, the battery's output never asks sooner
 DEFAULT_QUICK_DRAW_W = 30  # the battery giving more than this: ask at once
+
+DEFAULT_CLOUD_RECHECK = True  # in doubt, press the battery integration's Reconnect for a fresh reading
+DEFAULT_DOUBT_MIN = 10  # without a recheck, AC reading off by itself is trusted after this
+DEFAULT_TIMER_RESET = False  # switch AC off and on while a cut is waited for: its own timeout starts over
+DEFAULT_TIMER_RESET_MIN = 50
 
 DEFAULT_COMMAND_VERIFY_S = 30
 DEFAULT_COMMAND_TRIES = 3

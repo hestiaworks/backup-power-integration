@@ -261,3 +261,55 @@ class ScheduleKeeper:
         k._good = None if d["good"] is None else _result_from_dict(d["good"])
         k._last = None if d["last"] is None else _result_from_dict(d["last"])
         return k
+
+
+# --- what a read changed, and when to read again near a planned outage -------------------------
+
+NEAR_BEFORE = (15, 10, 5)  # minutes before a planned start
+NEAR_AFTER = (5, 10, 15)  # minutes after it: the operator changes plans this late
+REMOVED_NEAR = timedelta(minutes=30)  # taken off this close to its start (or later): watched until its old end
+
+
+@dataclass(frozen=True)
+class Change:
+    kind: str  # "added" | "removed" | "moved"
+    window: Window  # the window now (for "removed": the one that went)
+    was: Window | None = None  # "moved": the window before
+
+
+def changes(before: list[Window], after: list[Window], now: datetime) -> list[Change]:
+    """Windows not yet over that a read added, took off, or gave a new end (the same start is the same window)."""
+    old = {w.start: w for w in before if w.end > now}
+    new = {w.start: w for w in after if w.end > now}
+    out: list[Change] = []
+    for start in sorted(old.keys() | new.keys()):
+        a, b = old.get(start), new.get(start)
+        if a is None:
+            out.append(Change("added", b))
+        elif b is None:
+            out.append(Change("removed", a))
+        elif a.end != b.end:
+            out.append(Change("moved", b, a))
+    return out
+
+
+def removed_near(change: Change, now: datetime) -> bool:
+    return change.kind == "removed" and now >= change.window.start - REMOVED_NEAR
+
+
+def next_check(windows: list[Window], watched: list[Window], now: datetime, last_read: datetime | None,
+               near: bool, every_min: int) -> datetime | None:
+    """The next extra read: around each planned start (`near`), and every `every_min` while a window
+    taken off near its start would still have been on (`watched`). None when nothing is due."""
+    times: list[datetime] = []
+    if near:
+        for w in windows:
+            times += [w.start - timedelta(minutes=k) for k in NEAR_BEFORE]
+            times += [w.start + timedelta(minutes=k) for k in NEAR_AFTER]
+    step = timedelta(minutes=every_min)
+    for w in watched:
+        if w.end > now:
+            t = (last_read or now) + step
+            times.append(max(t, now + timedelta(seconds=1)) if t < w.end else w.end)
+    future = [t for t in times if t > now]
+    return min(future) if future else None

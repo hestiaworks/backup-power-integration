@@ -814,6 +814,7 @@ const DEVICE_GROUPS = [
 const DEVICE_DETAILS = [
   ["ac_timeout_entity", "AC timeout", "The battery’s own “AC timeout” setting.", "The battery switches AC off by itself after this long with little load. Anything but Never can cut the house off in the middle of an outage, so the page warns about it. Change it in the battery’s app — this page only reads it.", true],
   ["connection_entity", "Connection", "The battery’s online / status sensor.", "Tells whether Home Assistant can reach the battery. If it can’t, AC can’t be switched, so the page warns — urgently during an outage.", true],
+  ["reconnect_entity", "Cloud reconnect", "The battery integration’s Reconnect button. Left empty, the one on the AC switch’s device is used.", "Pressed when a reading is in doubt, so the battery’s cloud sends every reading again — it can show AC on or off wrongly for half an hour.", true],
   ["battery_temp_entity", "Battery temperature", "The battery pack’s temperature.", "Warns when it’s too hot, or too cold to charge (below 0 °C).", true],
   ["inverter_temp_entity", "Inverter temperature", "The temperature of the battery’s AC inverter.", "Shown on Now while the battery runs the house.", true],
   ["health_entity", "Health", "The battery’s state of health in %.", "Warns below 80 %. Time left allows for it.", true],
@@ -837,6 +838,9 @@ const FIELD_LABELS = {
   off_answer: "If nobody answers (outage didn’t come)", phones: "Phones", ask_ha: "Home Assistant", ask_panels: "Panels",
   manage_charging: "Charge the battery through the charger outlet", charge_start_below: "Start charging below", charge_stop_at: "Stop charging at",
   steady_grid_min: "After an outage, wait for a steady grid", topup_hours: "Top up before a planned outage",
+  near_checks: "Check more often near a planned outage", near_removed_every_min: "Taken off near its start: check every",
+  timer_reset: "Restart the battery’s AC timer while waiting", timer_reset_min: "Switch AC off and on again every",
+  cloud_recheck: "Ask the battery’s cloud again when in doubt", doubt_min: "Trust AC reading off by itself after",
 };
 for (const [key, name] of DEVICES) FIELD_LABELS[key] = name;
 const SNIP = "trigger:\n  - trigger: event\n    event_type: backup_power_restored\ncondition:\n  - \"{{ trigger.event.data.minutes_out > 30 }}\"\naction:\n  - action: hassio.addon_restart\n    data: { addon: core_zigbee2mqtt }";
@@ -3290,7 +3294,7 @@ class BackupPowerPage extends HTMLElement {
       if (o.kind === "no_cut") {
         if (o.decision === "keep") return by ? `Kept on · you, ${by}` : "Kept on · nobody answered";
         if (o.decision === "off") return by ? `Off · you, ${by}` : o.closed_at ? `Off at ${this._hm(T(o.closed_at))} · nobody answered` : "Off · nobody answered";
-        return "Off · the question was closed";
+        return o.was_off ? "Was off" : "Off · the question was closed";
       }
       if (o.ac_kept_on) return by ? `Kept on · you, ${by}` : "Kept on · nobody answered";
       if (o.not_asked) return "Off · not asked, as set";
@@ -3326,6 +3330,13 @@ class BackupPowerPage extends HTMLElement {
   }
 
   /** Settings › Devices › Power line: asking the grid plug directly (quickcheck.py on the server). */
+  _recheck(d) {
+    const found = this._data?.reconnect_found, on = d.cloud_recheck !== false;
+    return `<div class="row tall"><div class="grow"><div>Ask the battery’s cloud again when in doubt</div><div class="sub">When AC reads off by itself while an outage is waited for, and just before asking “Turn AC off?”, presses the battery integration’s Reconnect so its cloud sends fresh readings. At most once every 15 min.</div>
+      <div class="qc-st"><span class="qc-dot${found ? " ok" : ""}"></span><span>${found ? `Uses ${esc(found)}` : "No Reconnect button found — pick Cloud reconnect in Battery details"}</span></div></div>${this._tog("cloud_recheck", on, "Ask the battery’s cloud again when in doubt")}</div>
+      <div class="form">${this._field(on && found ? "Without a fresh reading, trust AC off after" : "Trust AC reading off by itself after", this._num("doubt_min", d.doubt_min, { min: 1, max: 60, unit: "min", aria: "Trust AC reading off by itself after, minutes" }), "Until then nothing is decided on it: a window taken off the schedule meanwhile still asks “Turn AC off?” if AC reads on again.")}</div>`;
+  }
+
   _quickCheck(d) {
     const q = this._data?.quick_check || {}, on = d.quick_check !== false, ready = q.grid && q.reference;
     const missing = !d.reference_entity ? "Needs a Reference on Zigbee2MQTT"
@@ -3365,7 +3376,9 @@ class BackupPowerPage extends HTMLElement {
         <div class="field"><label class="fl" for="bp-house">House</label><input id="bp-house" class="inp" data-field="house" value="${esc(d.house)}">${ferrHtml(this._fieldErrFor("house"))}</div></div>
       <div class="row${d.use_schedule ? "" : " dim"}"><div class="grow small">Finds your queue on the company’s site. Your house can be listed more than once; every queue it is in counts.</div><button class="btn sm" data-act="find"${busy || !d.city || !d.street ? " disabled" : ""}>${busy ? "Looking…" : "Find my queue"}</button></div>
       ${found}
-      <div class="form${d.use_schedule ? "" : " dim"}">${this._field("Check the schedule every", this._num("refresh_min", d.refresh_min, { min: 1, max: 240, unit: "min", aria: "Check the schedule every" }), "If the site doesn’t answer, the last schedule read is kept and a warning shows on Now.")}</div></div></section>`);
+      <div class="form${d.use_schedule ? "" : " dim"}">${this._field("Check the schedule every", this._num("refresh_min", d.refresh_min, { min: 1, max: 240, unit: "min", aria: "Check the schedule every" }), "If the site doesn’t answer, the last schedule read is kept and a warning shows on Now.")}</div>
+      <div class="row tall${d.use_schedule ? "" : " dim"}"><div class="grow"><div>Check more often near a planned outage</div><div class="sub">Also 15, 10 and 5 min before it starts and 5, 10 and 15 min after — the company changes plans that late.</div></div>${this._tog("near_checks", d.near_checks !== false, "Check more often near a planned outage")}</div>
+      <div class="form${d.use_schedule && d.near_checks !== false ? "" : " dim"}">${this._field("Taken off near its start: check every", this._num("near_removed_every_min", d.near_removed_every_min, { min: 1, max: 60, unit: "min until its old end", aria: "After an outage is taken off near its start, check every" }), "The company often puts a changed one back within the hour.")}</div></div></section>`);
     // Devices: compact rows in groups; Battery details folded unless opened (or a field there needs fixing)
     const devText = (key, text) => key === "grid_voltage_entity" ? text.replace("100 V", `${d.grid_voltage_threshold ?? 100} V`)
       : key === "health_entity" ? text.replace("80 %", `${d.battery_health_pct ?? 80} %`)
@@ -3398,7 +3411,10 @@ class BackupPowerPage extends HTMLElement {
         detOpen ? DEVICE_DETAILS.map(devRow).join("") : ""}</div></section>`);
     // Before / when the power goes / when it doesn't come
     sec.push(`<section><div class="sl">Before a planned outage</div><div class="band"><div class="form">${this._field("Turn the battery’s AC on",
-      this._num("lead_min", d.lead_min, { min: 1, max: 240, unit: "min before", aria: "Minutes before a planned outage" }), "While the grid is on, the house still runs from the grid; the battery only takes over when the power goes.")}</div></div></section>`);
+      this._num("lead_min", d.lead_min, { min: 1, max: 240, unit: "min before", aria: "Minutes before a planned outage" }), "While the grid is on, the house still runs from the grid; the battery only takes over when the power goes.")}</div>
+      <div class="row tall"><div class="grow"><div>Restart the battery’s AC timer while waiting</div><div class="sub">With the grid on, AC carries nothing, so the battery’s own AC timeout can switch it off before the outage comes. This switches AC off and on again — only while the grid is on — so its timer starts over. Off: the timeout stays your backstop.</div></div>${this._tog("timer_reset", !!d.timer_reset, "Restart the battery’s AC timer while waiting")}</div>
+      <div class="form${d.timer_reset ? "" : " dim"}">${this._field("Switch AC off and on again every", this._num("timer_reset_min", d.timer_reset_min, { step: 5, min: 5, max: 720, unit: "min", aria: "Switch AC off and on again every, minutes" }), "Shorter than the battery’s AC timeout.")}</div>
+      ${this._recheck(d)}</div></section>`);
     sec.push(`<section><div class="sl">When the power goes <span class="dz-tag">Danger zone</span></div><div class="band dz">
       <div class="dz-warn">${DZ_ICON}<span>These decide what happens to Home Assistant when the power goes and nobody answers. During an outage it runs from the battery: AC off turns it off too, and only the battery’s own app or buttons can bring it back. Each change asks you to confirm first.</span></div>
       <div class="row tall"><div class="grow"><div>Ask whether to keep the battery’s AC on</div><div class="sub">Off: nobody is asked; the answer below applies the moment the power goes.</div></div>${this._tog("ask_keep", d.ask_keep !== false, "Ask whether to keep AC on")}</div>

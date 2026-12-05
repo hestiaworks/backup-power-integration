@@ -14,6 +14,7 @@ from typing import Literal, Union
 from .const import (
     DEFAULT_AC_OFF_AFTER_RESTORE,
     DEFAULT_ASK_KEEP,
+    DEFAULT_DOUBT_MIN,
     DEFAULT_KEEP_ANSWER,
     DEFAULT_KEEP_ANSWER_MIN,
     DEFAULT_LEAD_MIN,
@@ -21,6 +22,8 @@ from .const import (
     DEFAULT_OFF_ANSWER_MIN,
     DEFAULT_OFF_WAIT_MIN,
     DEFAULT_STEADY_GRID_MIN,
+    DEFAULT_TIMER_RESET,
+    DEFAULT_TIMER_RESET_MIN,
     EVENT_OUTAGE_STARTED,
     EVENT_RESTORED,
 )
@@ -31,6 +34,8 @@ PLANNED_SLACK = timedelta(minutes=30)  # the operator's times shift 20-30 min
 AFTER_RESTORE_CLEAR = timedelta(minutes=60)  # no cut this soon → AC may go off
 RETRY_EVERY = timedelta(minutes=2)  # a failed AC command is tried again this often
 NOTICE_ON_BATTERY = "running_on_battery"
+RECHECK_WAIT = timedelta(seconds=90)  # after asking the battery's cloud again, its answer is in by then
+RECHECK_FRESH = timedelta(minutes=5)  # a recheck this recent still counts: not asked again
 
 Answer = Literal["keep", "off"]
 
@@ -57,6 +62,9 @@ class FlowSettings:
     steady_min: int = DEFAULT_STEADY_GRID_MIN
     ac_off_after_restore: bool = DEFAULT_AC_OFF_AFTER_RESTORE
     ask_keep: bool = DEFAULT_ASK_KEEP  # off: keep_default applies when the power goes, nobody is asked
+    doubt_min: int = DEFAULT_DOUBT_MIN  # AC reading off by itself is trusted after this (no cloud recheck)
+    timer_reset: bool = DEFAULT_TIMER_RESET  # switch AC off and on while waiting, so its own timer never ends it
+    timer_reset_min: int = DEFAULT_TIMER_RESET_MIN
 
 
 @dataclass
@@ -154,12 +162,28 @@ class Notice:
 
 @dataclass(frozen=True)
 class AcAlreadyOff:
-    """A planned window closed without asking: AC read off since it was turned on (window start, end)."""
+    """A planned window closed without asking: AC read off since it was turned on (window start, end).
+
+    `removed`: it closed because the window was taken off the schedule (else: the cut didn't come)."""
     start: datetime | None
     end: datetime | None
+    removed: bool = False
 
 
-Action = Union[AcOn, AcOff, Ask, CloseQuestion, NotAsked, StopRetry, WriteNote, RecordOutage, FireEvent, Notice, AcAlreadyOff]
+@dataclass(frozen=True)
+class Recheck:
+    """Ask the battery's cloud for a fresh reading: "off" (AC read off by itself) or "before_ask"."""
+    reason: str
+
+
+@dataclass(frozen=True)
+class ResetTimer:
+    """Switch AC off and on again: the battery's own AC timeout starts over (grid present)."""
+    minutes_on: int
+
+
+Action = Union[AcOn, AcOff, Ask, CloseQuestion, NotAsked, StopRetry, WriteNote, RecordOutage, FireEvent, Notice,
+               AcAlreadyOff, Recheck, ResetTimer]
 
 WindowKey = tuple[str, str]  # (start, end) isoformat
 
@@ -205,6 +229,11 @@ class Flow:
         self._off_by: str | None = None  # who answered it (None: nobody)
         self._returned_at: datetime | None = None  # first return after the loss
         self._ac: bool | None = None  # last AC reading
+        self._doubt_until: datetime | None = None  # AC read off by itself: nothing decided on it before this
+        self._off_trusted: bool = False  # that off reading held through the doubt
+        self._checked_at: datetime | None = None  # the battery's cloud was last asked again
+        self._on_since: datetime | None = None  # AC on (so the battery's own timer running) since
+        self.recheck_ready: bool = False  # set before each step: a cloud recheck can be asked for now
         if snapshot:
             self._load(snapshot)
 
@@ -227,6 +256,7 @@ class Flow:
             if grid.rebooted:
                 self._present_since = now  # the steady wait starts again
             acts += self._grid_present(now, ac_on, level, windows)
+            acts += self._timer_reset(now, ac_on)
         elif grid.state == "lost":
             self._present_since = None
             self._approx = False  # the outage is seen live after all
@@ -482,6 +512,10 @@ class Flow:
             "on_retry_at": _iso(self._on_retry_at),
             "on_retried": self._on_retried,
             "approx": self._approx,
+            "doubt_until": _iso(self._doubt_until),
+            "off_trusted": self._off_trusted,
+            "checked_at": _iso(self._checked_at),
+            "on_since": _iso(self._on_since),
         }
 
     # --- grid present ---------------------------------------------------------
@@ -516,6 +550,9 @@ class Flow:
             return acts
         if ac_on is True:
             self._seen_on = True
+            self._doubt_until, self._off_trusted = None, False
+            if self._armed is not None and self._on_since is None:
+                self._on_since = now
         if st is State.STANDBY:
             return acts + self._arm(now, ac_on, windows)
         if st in (State.ARMED, State.WAITING_FOR_CUT, State.ASKING_OFF) and ac_on is False and self._seen_on:
@@ -523,6 +560,14 @@ class Flow:
             # late (3 Dec: wrong for 35 min). Never switched back on, but the outage is still waited
             # for; while it reads off there is nothing to ask, and once the "turn AC off?" moment
             # comes (or the window ends, or it is taken off the schedule) the window closes quietly.
+            # 4 Dec: the cloud said off for 5 min, then on again — so an off reading is first doubted:
+            # nothing is decided on it until it holds (90 s after asking the cloud again, else doubt_min).
+            if not self._off_trusted:
+                if self._doubt_until is None:
+                    acts += self._start_doubt(now)
+                if now < self._doubt_until:
+                    return acts
+                self._off_trusted, self._doubt_until, self._on_since = True, None, None
             start, end = self._armed_times()
             if self.question is not None:
                 acts.append(CloseQuestion(self.question.id, "cancelled", None))
@@ -536,7 +581,7 @@ class Flow:
                 else:
                     self._armed = None  # put back on the schedule later, it is armed again
                 self._go(State.STANDBY, now)
-                return acts + [AcAlreadyOff(start, end)]
+                return acts + [AcAlreadyOff(start, end, not listed)]
             waiting = start is None or now >= start
             if st is State.ASKING_OFF or (st is State.ARMED and waiting):
                 self._go(State.WAITING_FOR_CUT if waiting else State.ARMED, now)
@@ -547,6 +592,8 @@ class Flow:
             if (st in (State.ARMED, State.WAITING_FOR_CUT) and not listed and ac_on is True
                     and self._keep_until is None and not self._on_failed):
                 # taken off the schedule: asked now, as there is no planned start left to wait for
+                if self._hold_for_check(now, acts):
+                    return acts
                 acts.append(self._ask(now, "off", "removed"))
                 return acts
             if st is State.ASKING_OFF and q is not None and q.reason == "removed" and listed:
@@ -589,9 +636,44 @@ class Flow:
                     self._go(State.STANDBY, now)  # AC left as it is
             elif start is not None and now >= start + timedelta(
                 minutes=self.settings.no_cut_wait_min
-            ):
+            ) and not self._hold_for_check(now, acts):
                 acts.append(self._ask(now, "off"))
         return acts
+
+    def _start_doubt(self, now: datetime) -> list[Action]:
+        if self._checked_at is not None and now - self._checked_at < RECHECK_FRESH:
+            self._doubt_until = max(now, self._checked_at + RECHECK_WAIT)  # just asked: its answer counts
+            return []
+        if self.recheck_ready:
+            self._checked_at = now
+            self._doubt_until = now + RECHECK_WAIT
+            return [Recheck("off")]
+        self._doubt_until = now + timedelta(minutes=self.settings.doubt_min)
+        return []
+
+    def _hold_for_check(self, now: datetime, acts: list[Action]) -> bool:
+        """Before "Turn AC off?": the cloud is asked once whether AC is really on. True while its answer is due."""
+        if self._checked_at is not None and now - self._checked_at < RECHECK_FRESH:
+            return now < self._checked_at + RECHECK_WAIT
+        if not self.recheck_ready:
+            return False
+        self._checked_at = now
+        acts.append(Recheck("before_ask"))
+        return True
+
+    def _timer_reset(self, now: datetime, ac_on: bool | None) -> list[Action]:
+        """While a planned cut is waited for with the grid there, AC carries nothing, so the battery's own
+        timeout would end it before the cut: switched off and on again every timer_reset_min."""
+        s = self.settings
+        if not s.timer_reset or self.state not in (State.ARMED, State.WAITING_FOR_CUT) or self._armed is None:
+            return []
+        if ac_on is not True or self._on_since is None or self._on_failed or self._doubt_until is not None:
+            return []
+        if now - self._on_since < timedelta(minutes=s.timer_reset_min):
+            return []
+        minutes = round((now - self._on_since).total_seconds() / 60)
+        self._on_since = now
+        return [ResetTimer(minutes)]
 
     def _arm(self, now, ac_on, windows) -> list[Action]:
         if not self.settings.use_schedule or ac_on is None:
@@ -609,6 +691,8 @@ class Flow:
         self._keep_until = None
         self._turned_on = not ac_on
         self._seen_on = ac_on
+        self._on_since = now
+        self._doubt_until, self._off_trusted = None, False
         self._go(State.ARMED, now)
         return [] if ac_on else [AcOn("planned")]
 
@@ -832,6 +916,7 @@ class Flow:
         self._seen_on = False
         self._turned_on = False
         self._on_failed, self._on_retry_at, self._on_retried = False, None, False
+        self._doubt_until, self._off_trusted, self._on_since = None, False, None
 
     def _load(self, snap: dict) -> None:
         self.state = State(snap.get("state", State.STANDBY))
@@ -866,3 +951,7 @@ class Flow:
         self._on_retry_at = _dt(snap.get("on_retry_at"))
         self._on_retried = bool(snap.get("on_retried", False))
         self._approx = bool(snap.get("approx", False))
+        self._doubt_until = _dt(snap.get("doubt_until"))
+        self._off_trusted = bool(snap.get("off_trusted", False))
+        self._checked_at = _dt(snap.get("checked_at"))
+        self._on_since = _dt(snap.get("on_since"))

@@ -315,6 +315,7 @@ def build_data(c: BackupPowerCoordinator, now: datetime) -> dict[str, Any]:
                  "outage": r.state == "lost", "outage_since": iso(r.since) if r.state == "lost" else None},
         "drawing": c.drawing_table,
         "quick_check": {"on": bool(s.get("quick_check", True)), **c.quick_ready},
+        "reconnect_found": c.reconnect_entity(),
         "planned_window": None if planned is None else {"start": iso(planned.start), "end": iso(planned.end)},
         "actual_today": actual_today,
         "note": c.store.note,

@@ -31,7 +31,7 @@ _DEVICE_ENTITIES = (
 _DETAIL_ENTITIES = (
     "battery_temp_entity", "inverter_temp_entity", "health_entity", "cycles_entity",
     "power_in_entity", "power_out_entity", "time_to_full_entity", "time_left_entity",
-    "max_charge_entity", "min_discharge_entity", "ac_timeout_entity", "connection_entity",
+    "max_charge_entity", "min_discharge_entity", "ac_timeout_entity", "connection_entity", "reconnect_entity",
 )
 
 

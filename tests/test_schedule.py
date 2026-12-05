@@ -268,3 +268,49 @@ def test_windows_ended_over_a_day_ago_are_pruned():
     later = old.end + timedelta(days=1, minutes=1)
     k.apply(_result(ok=True, windows=[], days=(date(2026, 12, 4),), at=later), later, False)
     assert k.windows() == [recent]
+
+
+# --- changes and the extra reads near a planned outage ------------------------------------------
+
+from custom_components.backup_power.schedule import Change, changes, next_check, removed_near  # noqa: E402
+
+
+def _t(h, m, day=4):
+    return datetime(2026, 12, day, h, m, tzinfo=timezone.utc)
+
+
+def _w(h0, m0, h1, m1, day=4):
+    return Window(_t(h0, m0, day), _t(h1, m1, day), frozenset({"2.2"}))
+
+
+def test_4_dec_changes_taken_off_then_new():
+    eight, nine = _w(8, 0, 10, 0), _w(9, 0, 10, 0)
+    yesterday = _w(16, 30, 17, 0, day=3)
+    gone = changes([yesterday, eight], [yesterday], _t(7, 58))
+    assert gone == [Change("removed", eight)] and removed_near(gone[0], _t(7, 58))
+    assert changes([yesterday], [nine], _t(9, 28)) == [Change("added", nine)]
+    assert changes([nine], [_w(9, 0, 11, 0)], _t(9, 28)) == [Change("moved", _w(9, 0, 11, 0), nine)]
+    assert changes([yesterday], [], _t(9, 28)) == []  # over already: not a change worth telling
+
+
+def test_taken_off_far_ahead_is_not_watched():
+    c = changes([_w(18, 0, 20, 0)], [], _t(9, 0))[0]
+    assert not removed_near(c, _t(9, 0))
+
+
+def test_extra_reads_around_a_planned_start():
+    w = [_w(8, 0, 10, 0)]
+    expect = [(7, 45), (7, 50), (7, 55), (8, 5), (8, 10), (8, 15)]
+    now, got = _t(7, 0), []
+    while (t := next_check(w, [], now, None, True, 10)) is not None:
+        got.append((t.hour, t.minute))
+        now = t
+    assert got == expect
+    assert next_check(w, [], _t(7, 0), None, False, 10) is None  # switched off
+
+
+def test_a_window_taken_off_near_its_start_is_read_every_10_min_until_its_old_end():
+    gone = [_w(8, 0, 10, 0)]
+    assert next_check([], gone, _t(7, 58), _t(7, 58), True, 10) == _t(8, 8)
+    assert next_check([], gone, _t(9, 55), _t(9, 55), True, 10) == _t(10, 0)
+    assert next_check([], gone, _t(10, 0), _t(10, 0), True, 10) is None

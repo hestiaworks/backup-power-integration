@@ -117,9 +117,83 @@ def test_ac_off_until_the_off_question_closes_the_window_quietly():
 def test_ac_off_and_taken_off_the_schedule_closes_quietly_and_can_come_back():
     f = armed_flow()
     f.step(m(112), present(), False, 80.0, [W])
-    acts = f.step(m(113), present(), False, 80.0, [])
-    assert of(acts, AcAlreadyOff) and not of(acts, Ask) and f.state is State.STANDBY
-    assert f.step(m(114), present(), False, 80.0, [W]) == [AcOn("planned")]  # put back: armed again
+    assert f.step(m(113), present(), False, 80.0, []) == []  # the off reading is doubted for 10 min first
+    acts = f.step(m(122), present(), False, 80.0, [])
+    assert acts == [AcAlreadyOff(W.start, W.end, True)] and f.state is State.STANDBY
+    assert f.step(m(123), present(), False, 80.0, [W]) == [AcOn("planned")]  # put back: armed again
+
+
+# --- 4 Dec: a doubted off reading, a cloud recheck, the AC timer -------------------------------------
+
+
+def test_4_dec_off_glitch_then_taken_off_is_still_ours_and_asked():
+    """AC on 07:50; cloud said off 07:54:40, on 07:59:30; the window was gone at 07:58:54."""
+    f = armed_flow()  # on at m(110), read on at m(111)
+    assert f.step(m(114.5), present(), False, 80.0, [W]) == []  # the glitch
+    assert f.step(m(118.9), present(), False, 80.0, []) == []  # taken off while AC reads off: held
+    acts = f.step(m(119.5), present(), True, 80.0, [])  # reads on again: ours, asked
+    assert of(acts, Ask) and acts[0].question.reason == "removed"
+    acts = f.step(m(130), present(), True, 80.0, [])
+    assert of(acts, AcOff) and f.state is State.STANDBY  # nobody answered: AC off
+
+
+def test_a_cloud_recheck_shortens_the_doubt_to_90_s():
+    f = armed_flow()
+    f.recheck_ready = True
+    from custom_components.backup_power.flow import Recheck
+    assert f.step(m(112), present(), False, 80.0, []) == [Recheck("off")]
+    f.recheck_ready = False  # just pressed
+    assert f.step(m(113), present(), False, 80.0, []) == []
+    acts = f.step(m(113.6), present(), False, 80.0, [])
+    assert acts == [AcAlreadyOff(W.start, W.end, True)]
+
+
+def test_the_cloud_is_asked_again_before_turn_ac_off():
+    from custom_components.backup_power.flow import Recheck
+    f = armed_flow()
+    f.recheck_ready = True
+    acts = f.step(m(150), present(), True, 80.0, [W])
+    assert acts == [Recheck("before_ask")] and f.question is None
+    f.recheck_ready = False
+    assert not of(f.step(m(151), present(), True, 80.0, [W]), Ask)
+    assert of(f.step(m(151.6), present(), True, 80.0, [W]), Ask)
+
+
+def test_the_recheck_shows_ac_off_before_turn_ac_off_closes_quietly_at_once():
+    from custom_components.backup_power.flow import Recheck
+    f = armed_flow()
+    f.recheck_ready = True
+    assert f.step(m(150), present(), True, 80.0, [W]) == [Recheck("before_ask")]
+    acts = f.step(m(151.6), present(), False, 80.0, [W])  # the fresh reading: off
+    assert acts == [AcAlreadyOff(W.start, W.end, False)] and not of(acts, Ask)
+
+
+def test_timer_reset_is_off_by_default():
+    from custom_components.backup_power.flow import ResetTimer
+    f = armed_flow()
+    for t in range(112, 240, 5):
+        assert not of(f.step(m(t), present(), True, 80.0, [W]), ResetTimer)
+
+
+def test_timer_reset_every_50_min_while_waiting_and_kept_on():
+    from custom_components.backup_power.flow import ResetTimer
+    f = armed_flow(FlowSettings(timer_reset=True))
+    resets = []
+    for t in range(112, 240):
+        acts = f.step(m(t), present(), True, 80.0, [W])
+        if f.question is not None:
+            f.answer(m(t), f.question.id, "keep", "Alex")  # kept on: still waited for until 16:00
+        resets += [t for a in acts if isinstance(a, ResetTimer)]
+    assert resets == [160, 210]
+
+
+def test_no_timer_reset_with_the_power_out():
+    from custom_components.backup_power.flow import ResetTimer
+    f = armed_flow(FlowSettings(timer_reset=True))
+    f.step(m(125), lost(m(125)), True, 80.0, [W])
+    f.answer(m(126), f.question.id, "keep", "Alex")
+    for t in range(127, 240, 3):
+        assert not of(f.step(m(t), lost(m(125)), True, 80.0, [W]), ResetTimer)
 
 
 def test_power_goes_while_ac_reads_off_is_handled_as_ac_off():

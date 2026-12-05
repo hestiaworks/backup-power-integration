@@ -90,6 +90,7 @@
     configured: STATE !== "unconfigured", state, state_since: iso(STATE === "armed" ? W[0] - 10 * min : STATE === "asking-off" ? W[0] - 10 * min : now - 2 * hour),
     question,
     quick_check: { on: true, grid: true, reference: true },
+    reconnect_found: "button.delta_2_max_reconnect",
     drawing: STATE !== "on-battery" ? { mode: "idle", on_w: 123, learned_at: iso(at(today, 9, 10)), rows: [
         ["Boiler outlet", "Utility Room", "on", 46, "measured", null, null], ["Living Room lights", "Living Room", "on", 41, "measured", null, null],
         ["Kitchen lights", "Kitchen", "on", 32, "measured", null, null], ["Bathroom lights", "Bathroom", "on", 4, "measured", null, null],
@@ -199,7 +200,7 @@
   };
 
   const settings = {
-    refresh_min: 30, stale_hours: 3, lead_min: 10, keep_answer_min: 5, keep_answer: "off", off_wait_min: 30, off_answer_min: 10, off_answer: "off",
+    refresh_min: 30, near_checks: true, near_removed_every_min: 10, cloud_recheck: true, doubt_min: 10, timer_reset: false, timer_reset_min: 50, stale_hours: 3, lead_min: 10, keep_answer_min: 5, keep_answer: "off", off_wait_min: 30, off_answer_min: 10, off_answer: "off",
     steady_grid_min: 5, loss_debounce_s: 30, grid_voltage_threshold: 100, grid_undetectable_min: 5, startup_grace_min: 2,
     charge_start_below: 88, charge_stop_at: 95, topup_hours: 2, ac_off_after_restore: false, battery_hot_c: 45, battery_cold_c: 0, battery_health_pct: 80,
     command_verify_s: 30, command_tries: 3, city: "Луцьк", street: "Ковельська", house: "12", use_schedule: true,

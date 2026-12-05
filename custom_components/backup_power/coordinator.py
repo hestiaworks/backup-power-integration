@@ -27,6 +27,7 @@ from typing import Any
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import (
     async_call_later, async_track_state_change_event, async_track_time_interval,
 )
@@ -38,12 +39,12 @@ from .charging import ChargeSettings, Charging
 from .drawing import Knowledge, gather, idle
 from .flow import (
     AcAlreadyOff, AcOff, AcOn, Ask, CloseQuestion, FireEvent, Flow, FlowSettings, NotAsked, Notice, Question,
-    RecordOutage, StopRetry, WriteNote,
+    Recheck, RecordOutage, ResetTimer, StopRetry, WriteNote,
 )
 from .grid import GridDetector, GridInputs, GridReading
 from .problems import _duration
 from .quickcheck import REPLY_WAIT, QuickCheck
-from .schedule import Address, FetchResult, ScheduleKeeper, VolynSource
+from .schedule import Address, FetchResult, ScheduleKeeper, VolynSource, changes, next_check, removed_near
 from .settings import validate_settings
 from .store import _DETAIL_ENTITIES, _DEVICE_ENTITIES, BackupPowerStore, HistoryStore
 from .view import (
@@ -59,6 +60,7 @@ TICK = timedelta(seconds=15)
 HEARTBEAT = timedelta(seconds=60)
 GAP = timedelta(minutes=2)  # last_seen older than this at start: Home Assistant was off
 _ON_OFF = ("on", "off")
+RECHECK_GAP = timedelta(minutes=15)  # the battery's cloud is asked again at most this often
 
 # Settings › Who is asked › Send a test question: asked like a real "keep" question, answered by
 # the first copy, and never handed to the flow — nothing is switched, logged or counted.
@@ -139,6 +141,11 @@ class BackupPowerCoordinator:
         self._unsubs: list[Callable[[], None]] = []
         self._watch: list[Callable[[], None]] = []
         self._refresh_unsub: Callable[[], None] | None = None
+        self._near_unsub: Callable[[], None] | None = None  # the next extra read near a planned outage
+        self._watched: list[Window] = []  # taken off near their start: read often until their old end
+        self._rechecked_at: datetime | None = None  # the battery's Reconnect was last pressed
+        self._last_read: datetime | None = None  # the schedule was last read (ok or not)
+        self._reset_until: datetime | None = None  # a timer reset's off and on are ours until then
         self._tasks: set[asyncio.Task] = set()
         self._run_task: asyncio.Task | None = None
         self._dirty = False
@@ -181,6 +188,7 @@ class BackupPowerCoordinator:
             no_cut_wait_min=s["off_wait_min"], off_answer_min=s["off_answer_min"],
             off_default=s["off_answer"], steady_min=s["steady_grid_min"],
             ac_off_after_restore=s["ac_off_after_restore"], ask_keep=s["ask_keep"],
+            doubt_min=s["doubt_min"], timer_reset=s["timer_reset"], timer_reset_min=s["timer_reset_min"],
         )
 
     def _charge_settings(self) -> ChargeSettings:
@@ -242,6 +250,9 @@ class BackupPowerCoordinator:
         if self._refresh_unsub is not None:
             self._refresh_unsub()
             self._refresh_unsub = None
+        if self._near_unsub is not None:
+            self._near_unsub()
+            self._near_unsub = None
         if self._reply_unsub is not None:
             self._reply_unsub()
             self._reply_unsub = None
@@ -326,6 +337,8 @@ class BackupPowerCoordinator:
     def _ac_moved(self, on: bool) -> None:
         """AC switched between on and off: logged when Backup power didn't do it."""
         now = dt_util.utcnow()
+        if self._reset_until is not None and now <= self._reset_until:
+            return  # the timer reset's own off and on: logged where it was done
         cmd = self._ac_cmd
         if cmd is not None and cmd[0] == on and now <= cmd[1]:
             self._ac_cmd = None  # ours: logged where it was done
@@ -455,6 +468,7 @@ class BackupPowerCoordinator:
                 self.reading = replace(self.reading, undetectable=False)  # nothing picked yet
             level = to_float(state_of(self.hass, s, "level_entity"))
             ac = switch_of(self.hass, s, "ac_entity")
+            self.flow.recheck_ready = self._recheck_ready(now)
             if not self.booted:
                 if now - self.started_at >= timedelta(minutes=s["startup_grace_min"]):
                     await self._boot(now, ac, level)
@@ -571,13 +585,93 @@ class BackupPowerCoordinator:
                 elif isinstance(a, Notice):
                     await self._notice(a)
                 elif isinstance(a, AcAlreadyOff):
-                    what = "the planned outage" if a.start is None else f"the {hm(a.start)}–{hm(a.end)} outage"
-                    await self._log(now, "Nothing to ask — AC is already off",
-                                    f"It read off since it was turned on for {what}", "Schedule")
+                    await self._already_off(now, a)
+                elif isinstance(a, Recheck):
+                    await self._recheck(now, a)
+                elif isinstance(a, ResetTimer):
+                    await self._reset_timer(now, a)
             except Exception:  # noqa: BLE001 - one failing action must not drop a later AcOff
                 _LOGGER.exception("Backup power: action %s failed", a)
         if pending is not None:
             await self._close(pending, questions[pending.id], None)
+
+    async def _already_off(self, now: datetime, a: AcAlreadyOff) -> None:
+        """A window closed without asking: logged, and kept in Outages as taken off / didn't come."""
+        what = "the planned outage" if a.start is None else f"the {hm(a.start)}–{hm(a.end)} outage"
+        if a.removed:
+            why = f"{what[0].upper()}{what[1:]} was taken off the schedule; AC read off since it was turned on for it"
+        else:
+            why = f"It read off since it was turned on for {what}"
+        await self._log(now, "Nothing to ask — AC is already off", why, "Schedule")
+        known = a.start is not None and any(
+            r.get("planned_start") == a.start for r in self.history.outages(a.start - timedelta(hours=1), a.end))
+        if a.start is not None and not known:  # one row per window: an asked one already has its row
+            await self.history.add_outage({
+                "started": a.start, "ended": a.end, "planned": True, "no_cut": True, "ac_kept_on": False,
+                "answered_by": None, "approximate": False, "level_at_start": None, "level_at_end": None,
+                "minutes_out": 0, "decision": None, "planned_start": a.start, "was_off": True, "closed_at": now,
+                **({"removed": True} if a.removed else {}),
+            })
+
+    def reconnect_entity(self) -> str | None:
+        """The battery integration's Reconnect button: picked in Battery details, else found on the AC switch's device."""
+        picked = self.settings.get("reconnect_entity")
+        if picked:
+            return picked
+        ac = self.settings.get("ac_entity")
+        reg = er.async_get(self.hass)
+        entry = reg.async_get(ac) if ac else None
+        if entry is None or entry.device_id is None:
+            return None
+        found = [e.entity_id for e in er.async_entries_for_device(reg, entry.device_id)
+                 if e.domain == "button" and "reconnect" in e.entity_id and not e.disabled_by]
+        return found[0] if len(found) == 1 else None
+
+    def _recheck_ready(self, now: datetime) -> bool:
+        if not self.settings["cloud_recheck"] or self.reconnect_entity() is None:
+            return False
+        return self._rechecked_at is None or now - self._rechecked_at >= RECHECK_GAP
+
+    async def _recheck(self, now: datetime, a: Recheck) -> None:
+        """Press the battery's Reconnect: its cloud sends every reading again (the flow waits 90 s for it)."""
+        eid = self.reconnect_entity()
+        if eid is None:
+            return
+        self._rechecked_at = now
+        w = self.flow.armed_window
+        what = "the planned outage" if w is None else f"the {hm(w[0])}–{hm(w[1])} outage"
+        why = (f"AC read off by itself while waiting for {what}" if a.reason == "off"
+               else "Before asking whether to turn AC off — is it really on?")
+        await self._log(now, "Asked the battery’s cloud again", why, "Battery")
+        try:
+            await self.hass.services.async_call("button", "press", {"entity_id": eid}, blocking=False)
+        except Exception as err:  # noqa: BLE001 - only a check: the flow decides on what it reads anyway
+            _LOGGER.warning("Backup power: pressing %s failed: %s", eid, err)
+
+    async def _reset_timer(self, now: datetime, a: ResetTimer) -> None:
+        """Off and on again with the grid there: the battery's own AC timeout starts over."""
+        s = self.settings
+        if not s.get("ac_entity") or self.reading.state != "present":
+            return
+        w = self.flow.armed_window
+        what = "the planned outage" if w is None else f"the {hm(w[0])}–{hm(w[1])} outage"
+        tries, verify = s["command_tries"], s["command_verify_s"]
+        self._reset_until = dt_util.utcnow() + timedelta(seconds=2 * (verify * tries + 60))
+        self._ac_cmd = (False, dt_util.utcnow() + timedelta(seconds=verify * tries + 60))
+        off = await battery.command(self.hass, s["ac_entity"], False, verify_s=verify, tries=tries)
+        if not off.ok:
+            await self._log(dt_util.utcnow(), "Couldn’t restart the battery’s AC timer", off.error, "Battery")
+            return
+        self._ac_cmd = (True, dt_util.utcnow() + timedelta(seconds=verify * tries + 60))
+        on = await battery.command(self.hass, s["ac_entity"], True, verify_s=verify, tries=tries)
+        done = dt_util.utcnow()
+        if not on.ok:
+            # AC is off now: retried every 2 min like a planned on, until the window ends
+            await self._command_failed(done, AcOn("planned"), on.error, False)
+            return
+        await self._log(done, "Battery AC switched off and on again",
+                        f"On {a.minutes_on} min while waiting for {what}; "
+                        "its own timeout starts over", "Battery")
 
     async def _log_held_off(self, now: datetime, reason: str) -> None:
         """An off decided while AC read unknown went through later."""
@@ -856,6 +950,7 @@ class BackupPowerCoordinator:
                 return False
             prev = self.flow.question
             ac = switch_of(self.hass, self.settings, "ac_entity")  # an answer may come before the first step
+            self.flow.recheck_ready = self._recheck_ready(dt_util.utcnow())
             acts = self.flow.answer(dt_util.utcnow(), question_id, answer, by, ac_on=ac, grid=self.reading)
             await self._execute(acts, prev)
             self._update_data(dt_util.utcnow())
@@ -951,22 +1046,69 @@ class BackupPowerCoordinator:
             if self._stopped:
                 return result
             now = dt_util.utcnow()
+            first = self.keeper.last_good() is None
             before = (self.keeper.windows(), (self.keeper.last_result() or result).ok)
             self.keeper.apply(result, now, self.reading.state == "lost")
             if result.ok:
                 self._schedule_fail_since = None
             elif self._schedule_fail_since is None:
                 self._schedule_fail_since = now
-            if (self.keeper.windows(), result.ok) != before:
-                if result.ok:
-                    await self._log(now, "Schedule read",
-                                    f"{len(self.keeper.windows())} planned outages known", "Schedule")
-                else:
-                    await self._log(now, "Couldn’t read the schedule", result.error, "Schedule")
+            if result.ok:
+                await self._log_changes(now, before[0], result, first)
+            elif before[1]:
+                await self._log(now, "Couldn’t read the schedule", result.error, "Schedule")
+            self._last_read = now
+            self._plan_near(now)
             self._update_data(now)
             await self._save_all()
         self._notify()
         return result
+
+    async def _log_changes(self, now: datetime, before: list[Window], result: FetchResult, first: bool) -> None:
+        """Say what the read changed: a new outage, one taken off, one with a new end."""
+        site = f"Site updated {hm(result.updated_at)}" if result.updated_at else None
+        found = changes(before, self.keeper.windows(), now)
+        if first:
+            ahead = [w for w in self.keeper.windows() if w.end > now]
+            await self._log(now, "Schedule read", f"{len(ahead)} planned outages ahead"
+                            if ahead else "No planned outages ahead", "Schedule")
+            return
+        for c in found:
+            w = c.window
+            span = f"{hm(w.start)}–{hm(w.end)}"
+            if c.kind == "added":
+                text = f"New planned outage {span}"
+            elif c.kind == "removed":
+                text = f"{span} taken off the schedule"
+                if removed_near(c, now) and self.settings["near_checks"]:
+                    self._watched = [x for x in self._watched if x.start != w.start] + [w]
+            else:
+                text = f"{hm(c.was.start)}–{hm(c.was.end)} now ends {hm(w.end)}"
+            local = dt_util.as_local(w.start)
+            day = "" if local.date() == dt_util.as_local(now).date() else f" · {local.day} {local.strftime('%b')}"
+            await self._log(now, text + day, site, "Schedule")
+
+    @callback
+    def _plan_near(self, now: datetime) -> None:
+        """The next extra read: around each planned start, and often after one is taken off near its start."""
+        if self._near_unsub is not None:
+            self._near_unsub()
+            self._near_unsub = None
+        s = self.settings
+        self._watched = [w for w in self._watched if w.end > now]
+        if self._stopped or not s["use_schedule"] or self._address() is None:
+            return
+        at = next_check(self.windows(), self._watched if s["near_checks"] else [], now,
+                        self._last_read, s["near_checks"], s["near_removed_every_min"])
+        if at is None:
+            return
+
+        @callback
+        def due(_now) -> None:
+            self._near_unsub = None
+            self._spawn(self.check_schedule())
+
+        self._near_unsub = async_call_later(self.hass, max(1.0, (at - now).total_seconds()), due)
 
     async def find_queue(self, address: Address | dict) -> FetchResult:
         if not isinstance(address, Address):

@@ -147,6 +147,35 @@ off the schedule. Turn AC off?", with the same answer time and default as a
 planned outage that didn't come. Put back on the schedule before anyone
 answers, the question goes and the outage is waited for again.
 
+The provider often changes plans minutes before an outage. With **Check more
+often near a planned outage** (`near_checks`, on by default) the schedule is
+also read 15, 10 and 5 minutes before each planned start and 5, 10 and 15
+minutes after it. When an outage is taken off within 30 minutes of its start,
+the schedule is read every `near_removed_every_min` minutes (10) until its old
+end. The log says what each read changed: a new outage, one taken off, one
+with a new end.
+
+## When the battery's readings are in doubt
+
+The battery's cloud can report AC on or off wrongly for half an hour. When AC
+reads off by itself while a planned outage is waited for, nothing is decided
+on that reading until it holds. With **Ask the battery's cloud again when in
+doubt** (`cloud_recheck`, on by default) Backup power presses the battery
+integration's Reconnect button (picked as Cloud reconnect in Battery details,
+or found on the AC switch's device) and trusts what comes back 90 seconds
+later; it does the same just before asking "Turn AC off?". It presses at most
+once every 15 minutes. Without it, an off reading is trusted after `doubt_min`
+minutes (10). If AC reads on again in the meantime, the outage is still
+Backup power's: a window taken off the schedule meanwhile asks "Turn AC off?".
+A window closed because AC was already off still gets a row in Outages.
+
+**Restart the battery's AC timer while waiting** (`timer_reset`, off by
+default): with the grid on, AC carries nothing, so the battery's own AC
+timeout can switch it off before the outage comes. When on, Backup power
+switches AC off and on again every `timer_reset_min` minutes (50) while it
+waits for a planned outage, and only while the grid is on. Keep it shorter
+than the battery's AC timeout.
+
 ## The log
 
 Now shows today's log, History the log of the picked period, a heading per
