@@ -996,7 +996,7 @@ class ChartKit {
     // under it redrawn mid-drag) must not linger and turn this tap into a pinch.
     if (!this.g || this.g.key !== key || e.isPrimary) this.g = { key, pointers: new Map() };
     const g = this.g;
-    try { stack.setPointerCapture(e.pointerId); } catch (_) { /* not every browser allows it here */ }
+    g.stack = stack;
     g.pointers.set(e.pointerId, { x: e.clientX, x0: e.clientX });
     for (const p of g.pointers.values()) p.x0 = p.x;
     const w = this.win(key);
@@ -1013,6 +1013,9 @@ class ChartKit {
     if (g.pointers.size === 1) {
       const dx = e.clientX - g.pointers.get(e.pointerId).x0;
       if (Math.abs(dx) < 6 && !this.moved) return;
+      // Hold the finger only once it drags: held from the start, a plain click lands on the
+      // chart instead of the moment under it, and the read-out never moves.
+      if (!g.drag) { try { g.stack.setPointerCapture(e.pointerId); } catch (_) { /* not every browser allows it */ } }
       this.moved = true;
       g.drag = true;
       s.span = g.start.span;
