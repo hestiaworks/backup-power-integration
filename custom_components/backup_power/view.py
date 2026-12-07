@@ -338,6 +338,7 @@ def build_data(c: BackupPowerCoordinator, now: datetime) -> dict[str, Any]:
         "schedule": {
             "use": s["use_schedule"], "ok": None if last is None else last.ok,
             "fetched_at": iso(last.fetched_at) if last else None,
+            "next_at": iso(c.next_read_at(now)),
             "updated_at": iso(good.updated_at) if good else None,
             "error": last.error if last else None,
             "stale": stale_since is not None, "stale_since": iso(stale_since),

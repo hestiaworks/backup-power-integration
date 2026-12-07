@@ -3,7 +3,7 @@ wrongly read AC off, then put back an hour later as a shorter one; the battery's
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import async_mock_service
@@ -150,3 +150,23 @@ async def test_a_read_after_a_failed_one_says_so(hass, hass_storage, at_t0, noti
     c.source.fetch.return_value = fetched([W])
     await c.check_schedule()
     assert [t for t, _ in texts(c)][-2:] == ["Couldn’t read the schedule", "Schedule read again"]
+
+
+async def test_the_page_s_next_check_counts_the_extra_reads_near_a_planned_outage(hass, hass_storage, at_t0, notify):
+    """7 Dec 2026: Now said "next check 15:20" at 14:50 while reads were due at 14:55 and 15:05."""
+    storage(hass_storage, {**ADDRESS, "near_checks": True})
+    house(hass)
+    _, c = await start(hass, at_t0, fetched([W]))
+    await advance(hass, at_t0, 150)
+    assert datetime.fromisoformat(c.data["schedule"]["next_at"]) == W.start - timedelta(minutes=15)
+    await advance(hass, at_t0, (W.start - timedelta(minutes=15) - dt_util.utcnow()).total_seconds() + 30)
+    assert datetime.fromisoformat(c.data["schedule"]["next_at"]) == W.start - timedelta(minutes=10)
+
+
+async def test_without_extra_reads_the_next_check_is_the_regular_one(hass, hass_storage, at_t0, notify):
+    storage(hass_storage, {**ADDRESS, "near_checks": False})
+    house(hass)
+    _, c = await start(hass, at_t0, fetched([W]))
+    await advance(hass, at_t0, 150)
+    nxt = datetime.fromisoformat(c.data["schedule"]["next_at"])
+    assert timedelta(0) < nxt - dt_util.utcnow() <= timedelta(minutes=30)

@@ -2732,6 +2732,12 @@ class BackupPowerPage extends HTMLElement {
     } else if (!sch.last_good_at) {
       c = { title: "Next outage", lbl: "Outage schedule", time: "Not read yet", sub: sch.error ? `energy.volyn.ua: ${sch.error}` : this._address() ? "Reading energy.volyn.ua…" : "Enter your address in Settings › Outage schedule.",
         facts: ["Unplanned outages are still handled: you will be asked whether to keep AC on."], shift: false, pill: "Unknown", pillCls: "status offline", cls: "nx" };
+    } else if (w && T(w.start) <= now && T(w.end) > now && d.grid?.state === "unknown" && !d.grid?.undetectable) {
+      // Home Assistant has just started (or the grid device can't be read for a moment): don't claim the power is on.
+      const started = d.diagnostics?.started_at;
+      c = { title: "Planned outage", lbl: "Planned · checking the grid", time: this._win(w), sub: `${qs ? `Queue ${qs} · ` : ""}${started && now - T(started) < 900 ? `Home Assistant started at ${this._hm(T(started))}; the grid is read again within a few minutes` : "the grid device can’t be read for a moment"}`,
+        facts: [b.ac_on ? "AC is on." : "AC is off.", "Nothing is decided until the grid is read."],
+        shift: true, pill: "Checking", pillCls: "status waiting", cls: "nx" };
     } else if (w && T(w.start) <= now) {
       // The planned outage has started on the schedule, but the power is still on.
       const late = (now - T(w.start)) / 60;
@@ -2847,8 +2853,11 @@ class BackupPowerPage extends HTMLElement {
       const out = back && /^Out (.+?)(?: ·|\.|$)/.exec(back.why || "");
       gridNote = back && out && Math.abs(T(back.at) - T(g.since)) < 900 ? `Back since ${this._hm(T(back.at))}, after ${out[1]} off` : `On since ${this._when(T(g.since))}`;
     } else {
-      grid = "Unknown";
-      gridNote = g.undetectable ? "Can’t be detected · see Problems" : "Not read yet";
+      const started = d.diagnostics?.started_at;
+      const fresh = started && now - T(started) < 900;
+      grid = g.undetectable ? "Unknown" : "Checking";
+      gridNote = g.undetectable ? "Can’t be detected · see Problems"
+        : fresh ? `Home Assistant started at ${this._hm(T(started))} · read within a few minutes` : "Reading the grid device";
     }
     // Battery AC output
     const acBig = b.ac_on == null ? "—" : b.ac_on ? "On" : "Off";
@@ -2899,7 +2908,7 @@ class BackupPowerPage extends HTMLElement {
     const schedLine = !s.use_schedule ? "Not used · only real outages are handled"
       : !this._address() ? "No address yet · Settings › Outage schedule"
         : sch.stale ? `${this._address()}${this._queues() ? ` · queue ${this._queues()}` : ""} · last read ${this._hm(T(sch.last_good_at))} · the site hasn’t answered since ${this._hm(T(sch.stale_since))}`
-          : `${this._address()}${this._queues() ? ` · queue ${this._queues()}` : ""}${fetched ? ` · checked ${this._hm(fetched)}, next check ${this._hm(fetched + (s.refresh_min ?? 30) * 60)}` : ""}`;
+          : `${this._address()}${this._queues() ? ` · queue ${this._queues()}` : ""}${fetched ? ` · checked ${this._hm(fetched)}, next check ${this._hm(sch.next_at ? T(sch.next_at) : fetched + (s.refresh_min ?? 30) * 60)}` : ""}`;
     const meter = lvl == null ? "" : `<div class="meter" role="img" aria-label="${esc(`Battery ${num(lvl)} %, charging starts below ${startBelow} % and stops at ${stopAt} %`)}"><div style="width:${Math.max(0, Math.min(100, lvl))}%"></div><i class="mk" style="left:${startBelow}%"></i><i class="mk" style="left:${stopAt}%"></i></div>`;
     const busy = this._s.busy === "check";
     return `<section><div class="sl">Power now</div><div class="grid g4">

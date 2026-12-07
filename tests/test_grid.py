@@ -27,7 +27,8 @@ def test_binary_sensor_on_off():
     assert d.update(AFTER_GRACE, dev("on", binary=True)).state == "present"
     assert d.update(at(AFTER_GRACE, 1), dev("off", binary=True)).state == "present"
     assert d.update(at(AFTER_GRACE, 31), dev("off", binary=True)).state == "lost"
-    assert d.update(at(AFTER_GRACE, 40), dev("unavailable", binary=True)).state == "unknown"
+    assert d.update(at(AFTER_GRACE, 40), dev("unavailable", binary=True)).state == "lost"  # held a while
+    assert d.update(at(AFTER_GRACE, 341), dev("unavailable", binary=True)).state == "unknown"
     assert d.update(at(AFTER_GRACE, 50), dev("on", binary=True)).state == "present"
 
 
@@ -72,7 +73,7 @@ def test_voltage_applies_to_binary():
 
 
 def test_reference_also_unavailable_is_unknown():
-    d = make()
+    d = GridDetector(T0)
     t = at(AFTER_GRACE, 10)
     assert d.update(t, dev("unavailable", reference="unavailable")).state == "unknown"
     assert d.update(at(t, 60), dev("unavailable", reference="unavailable")).state == "unknown"
@@ -157,6 +158,8 @@ def test_present_since_none_while_not_present():
     d.update(AFTER_GRACE, dev("on"))
     assert d.present_since == AFTER_GRACE
     d.update(at(AFTER_GRACE, 10), dev(None))
+    assert d.present_since == AFTER_GRACE  # a moment unreadable: still present
+    d.update(at(AFTER_GRACE, 310), dev(None))
     assert d.present_since is None
 
 
@@ -225,3 +228,26 @@ def test_configure_changes_thresholds_and_keeps_state():
     assert d.update(at(AFTER_GRACE, 10), dev("on", voltage=200)).state == "present"
     d.update(at(AFTER_GRACE, 11), dev("on", voltage=170))
     assert d.update(at(AFTER_GRACE, 17), dev("on", voltage=170)).state == "lost"
+
+
+def test_a_short_zigbee_hiccup_keeps_an_outage_on():
+    """7 Dec 2026 16:25:54: the reference switch dropped off Zigbee for 15 s during an outage; with the
+    grid plug already gone that read as "the radio is down", and the outage flipped to unknown."""
+    d = GridDetector(T0)
+    t = at(AFTER_GRACE, 10)
+    d.update(t, dev("unavailable", reference="off"))
+    assert d.update(at(t, 31), dev("unavailable", reference="off")).state == "lost"
+    since = d.update(at(t, 32), dev("unavailable", reference="off")).since
+    r = d.update(at(t, 100), dev("unavailable", reference="unavailable"))
+    assert (r.state, r.since, r.undetectable) == ("lost", since, False)
+    r = d.update(at(t, 115), dev("unavailable", reference="off"))
+    assert (r.state, r.since) == ("lost", since)
+
+
+def test_the_last_state_holds_until_the_device_is_undetectable():
+    d = make()
+    t = at(AFTER_GRACE, 10)
+    assert d.update(t, dev(None)).state == "present"
+    assert d.update(at(t, 299), dev(None)).state == "present"
+    r = d.update(at(t, 300), dev(None))
+    assert (r.state, r.undetectable) == ("unknown", True)

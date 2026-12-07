@@ -25,7 +25,7 @@
   let next, windowsToday, windowsTomorrow;
   const W = {
     later: [now + 100 * min, now + 310 * min], armed: [now + 6 * min, now + 216 * min], "asking-keep": [now - 4 * min, now + 206 * min],
-    "on-battery": [now - 70 * min, now + 140 * min], retrying: [now - 20 * min, now + 190 * min], "asking-off": [now - 31 * min, now + 179 * min],
+    "on-battery": [now - 70 * min, now + 140 * min], retrying: [now - 20 * min, now + 190 * min], "asking-off": [now - 31 * min, now + 179 * min], restarted: [now - 87 * min, now + 123 * min],
     after: [now + 17 * hour, now + 20.5 * hour], stale: [now + 100 * min, now + 310 * min], unconfigured: [now + 100 * min, now + 310 * min],
   }[STATE];
   const morning = [at(today, 9), at(today, 11, 30)];
@@ -107,7 +107,7 @@
         ["Toilet lights", "Toilet", 1, "measured"], ["Bedroom lights", "Bedroom", 1, "measured"], ["Dressing lights", "Bedroom", 1, "measured"]]
         .map(([name, area, w, kind], i) => ({ id: `s${i}`, name, area, w, kind })),
     },
-    grid: { state: STATE === "unconfigured" ? "unknown" : out ? "lost" : "present", since: iso(out ? outSince : STATE === "after" ? now - 18 * min : at(today, 11, 34)), undetectable: false, outage: out, outage_since: out ? iso(outSince) : null },
+    grid: { state: STATE === "unconfigured" || STATE === "restarted" ? "unknown" : out ? "lost" : "present", since: iso(out ? outSince : STATE === "after" ? now - 18 * min : at(today, 11, 34)), undetectable: false, outage: out, outage_since: out ? iso(outSince) : null },
     note: STATE === "on-battery" ? { started: iso(outSince), planned: true, decision: "keep", answered_by: "Living room panel" } : null,
     battery: { level, ac_on: ["armed", "asking-keep", "on-battery", "asking-off", "retrying"].includes(STATE), runtime_min: out ? (STATE === "on-battery" ? 260 : 365) : pin ? null : 350,
       power_in: pin, power_out: pout, battery_temp: STATE === "on-battery" ? 33 : 29, inverter_temp: out ? 41 : 31, health: 100, cycles: 20,
@@ -127,7 +127,7 @@
       ...(TEST === "cancelled" ? { reason: "A real question was asked" } : {}),
       ...(TEST === "waiting" ? { question_id: "test_1", deadline: iso(now + 8 * min) } : {}),
     },
-    diagnostics: { ha_off_gap_min: 147, lines: ["Home Assistant was off 147 min"], started_at: iso(at(today, 11, 34)), booted: true, clean_stop: false, last_seen: iso(at(today, 9, 12)) },
+    diagnostics: { ha_off_gap_min: 147, lines: ["Home Assistant was off 147 min"], started_at: iso(STATE === "restarted" ? now - 6 * min : at(today, 11, 34)), booted: true, clean_stop: false, last_seen: iso(at(today, 9, 12)) },
   };
 
   // ---- History: a made-up record of outages over 60 days, newest first in answers ------------------

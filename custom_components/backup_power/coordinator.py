@@ -286,11 +286,22 @@ class BackupPowerCoordinator:
         ids = sorted({e for e in (self.settings.get(k) for k in _DEVICE_ENTITIES + _DETAIL_ENTITIES) if e})
         self._watch = [async_track_state_change_event(self.hass, ids, self._changed)] if ids else []
 
+    def next_read_at(self, now: datetime) -> datetime | None:
+        """When the schedule is read next: the regular read or an extra one near a planned outage."""
+        if not self.settings["use_schedule"] or self._refresh_unsub is None:
+            return None
+        step = timedelta(minutes=self.settings["refresh_min"])
+        start = getattr(self, "_refresh_from", None) or now
+        regular = start + step * (int((now - start) / step) + 1)
+        near = getattr(self, "_near_at", None)
+        return min(regular, near) if near is not None and near > now else regular
+
     def _schedule_refresh(self) -> None:
         if self._refresh_unsub is not None:
             self._refresh_unsub()
             self._refresh_unsub = None
         if self.settings["use_schedule"] and not self._stopped:
+            self._refresh_from = dt_util.utcnow()  # the regular reads fall every refresh_min from here
             self._refresh_unsub = async_track_time_interval(
                 self.hass, self._refresh_tick, timedelta(minutes=self.settings["refresh_min"])
             )
@@ -1100,16 +1111,19 @@ class BackupPowerCoordinator:
             self._near_unsub = None
         s = self.settings
         self._watched = [w for w in self._watched if w.end > now]
+        self._near_at = None
         if self._stopped or not s["use_schedule"] or self._address() is None:
             return
         at = next_check(self.windows(), self._watched if s["near_checks"] else [], now,
                         self._last_read, s["near_checks"], s["near_removed_every_min"])
         if at is None:
             return
+        self._near_at = at
 
         @callback
         def due(_now) -> None:
             self._near_unsub = None
+            self._near_at = None
             self._spawn(self.check_schedule())
 
         self._near_unsub = async_call_later(self.hass, max(1.0, (at - now).total_seconds()), due)

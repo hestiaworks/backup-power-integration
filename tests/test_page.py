@@ -72,3 +72,13 @@ def test_what_s_drawing_shows_typical_draws_and_settings_asks_for_them():
     for here in ('r.kind === "typical"', "typical, from Settings", "Typical draw of devices with no meter",
                  'typical_w:${', 'key.startsWith("typical_w:")', "data-nullable"):
         assert here in js, here
+
+
+def test_the_next_check_and_a_grid_still_being_read_after_a_restart():
+    """0.4.8: Now shows the module's own next read; right after Home Assistant starts, the grid tile
+    and the planned outage say the grid is being checked instead of "Not read yet" / "power still on"."""
+    from pathlib import Path
+    js = (Path(__file__).parent.parent / "custom_components/backup_power/frontend/backup-power-page.js").read_text()
+    for here in ("sch.next_at", "Checking", "Home Assistant started at", "Planned · checking the grid"):
+        assert here in js, here
+    assert "next check ${this._hm(fetched + (s.refresh_min ?? 30) * 60)}" not in js

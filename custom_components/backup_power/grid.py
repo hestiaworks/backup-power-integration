@@ -115,6 +115,10 @@ class GridDetector:
                 new = "lost"
             else:
                 new = self._state  # not lost yet: keep what we reported
+        elif raw == "unknown" and self._state != "unknown" and (now - self._raw_since).total_seconds() < self._undetectable_s:
+            # The device can't be read for a moment (a Zigbee hiccup, the radio restarting): what it
+            # last said still holds, until it has been unreadable long enough to count as undetectable.
+            new = self._state
         else:
             new = raw
 
