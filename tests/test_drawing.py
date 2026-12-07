@@ -146,7 +146,7 @@ async def test_the_tab_gets_the_table_on_battery_and_the_known_list_otherwise(ha
     house(hass, ac="on")
     _, c = await start(hass, freezer)
     await advance(hass, freezer, 150)
-    assert c.data["drawing"] == {"mode": "idle", "rows": [], "on_w": 0, "learned_at": None}
+    assert c.data["drawing"] == {"mode": "idle", "rows": [], "on_w": 0, "learned_at": None, "unmetered": []}
     hass.states.async_set(GRID, "unavailable")
     hass.states.async_set("sensor.battery_out", "469", {"unit_of_measurement": "W"})
     await advance(hass, freezer, 45)
@@ -177,3 +177,81 @@ def test_idle_lists_the_known_battery_line():
     assert (rows["c"]["state"], rows["c"]["w"], rows["c"]["kind"]) == ("on", None, "unknown")
     assert rows["d"]["w"] is None
     assert got["on_w"] == 46 and got["rows"][0]["id"] == "a"
+
+
+async def test_only_electrical_meters_count_and_our_own_software_devices_are_left_out(hass):
+    """7 Dec 2026: Underfloor heating's heat output (1.92 kW of heat into the floor) and ebusd's
+    pump level (no unit) were added up as draw; the Boiler Outlet's own meter, which Zigbee2MQTT
+    marks as diagnostic, was skipped."""
+    entry = MockConfigEntry(domain="test")
+    entry.add_to_hass(hass)
+    devs, ents = dr.async_get(hass), er.async_get(hass)
+
+    def device(ident, name):
+        return devs.async_get_or_create(config_entry_id=entry.entry_id, identifiers={("test", ident)}, name=name)
+
+    def entity(domain, platform, uid, d, eid, state, **kw):
+        attrs = kw.pop("attrs", {})
+        ents.async_get_or_create(domain, platform, uid, device_id=d.id, suggested_object_id=eid.split(".")[1], **kw)
+        hass.states.async_set(eid, state, attrs)
+
+    outlet = device("outlet", "Boiler Outlet")
+    entity("switch", "mqtt", "o1", outlet, "switch.boiler_outlet", "on")
+    entity("sensor", "mqtt", "o2", outlet, "sensor.boiler_outlet_power", "46.5", original_device_class="power",
+           entity_category=er.EntityCategory.DIAGNOSTIC, attrs={"unit_of_measurement": "W"})
+    ufh = device("ufh", "Underfloor heating")
+    entity("sensor", "underfloor_heating", "u1", ufh, "sensor.ufh_heat_output", "1.92", original_device_class="power",
+           attrs={"unit_of_measurement": "kW"})
+    boiler = device("boiler", "Boiler")
+    entity("switch", "ebus_boiler", "b1", boiler, "switch.boiler_control", "on")
+    room = device("room", "Living Room")
+    entity("climate", "room_thermostat", "r1", room, "climate.living_room", "heat")
+    entity("switch", "room_thermostat", "r2", room, "switch.living_room_mixing", "on")
+    ebusd = device("ebusd", "ebusd bai")
+    entity("sensor", "mqtt", "e1", ebusd, "sensor.ebusd_bai_pumppower", "100", original_device_class="power")
+    lamp = device("lamp", "Lamp")
+    entity("light", "mqtt", "l1", lamp, "light.lamp", "on")
+    entity("sensor", "mqtt", "l2", lamp, "sensor.lamp_level", "40", original_device_class="power",
+           attrs={"unit_of_measurement": "%"})
+
+    got = {d.name: d for d in gather(hass, set())}
+    assert set(got) == {"Boiler Outlet", "Lamp"}
+    assert (got["Boiler Outlet"].metered, got["Boiler Outlet"].w) == (True, 46.5)
+    assert (got["Lamp"].metered, got["Lamp"].w, got["Lamp"].on) == (False, None, True)
+
+
+def test_a_typical_draw_stands_in_until_an_outage_teaches_one():
+    k = Knowledge({"reserve": {"pod": "x", "tv": "x", "fan": "x"}, "learned": {"tv": {"w": 85.2, "n": 2}}})
+    devs = [dev("pod", None, on=True, metered=False), dev("tv", None, on=True, metered=False),
+            dev("fan", None, on=True, metered=False)]
+    t = k.table(at(300), T0, devs, 200, 0, {"pod": 3, "tv": 60})
+    rows = {r["id"]: r for r in t["rows"] + t["small"]}
+    assert (rows["pod"]["w"], rows["pod"]["kind"]) == (3, "typical")
+    assert (rows["tv"]["w"], rows["tv"]["kind"]) == (85, "learned")  # what an outage taught wins
+    assert (rows["fan"]["w"], rows["fan"]["kind"]) == (None, "unknown")
+    assert t["known_w"] == 88 and t["other_w"] == 112
+
+
+def test_idle_uses_typical_draws_and_lists_the_devices_with_no_meter():
+    from custom_components.backup_power.drawing import idle
+
+    k = Knowledge({"reserve": {"pod": "x", "tv": "x", "plug": "x"}, "learned": {"tv": {"w": 85.2, "n": 2}}})
+    devs = [dev("pod", None, on=True, metered=False), dev("tv", None, on=False, metered=False), dev("plug", 12)]
+    got = idle(k, devs, {"pod": 3})
+    rows = {r["id"]: r for r in got["rows"]}
+    assert (rows["pod"]["w"], rows["pod"]["kind"]) == (3, "typical")
+    assert got["unmetered"] == [{"id": "pod", "name": "pod", "area": "Room", "learned_w": None, "outages": None},
+                                {"id": "tv", "name": "tv", "area": "Room", "learned_w": 85, "outages": 2}]
+
+
+async def test_typical_draws_are_a_setting_checked_before_saving(hass, hass_storage, at_t0, notify):
+    from .test_coordinator import house, start, storage
+
+    storage(hass_storage, {})
+    house(hass, ac="on")
+    _, c = await start(hass, at_t0)
+    assert c.settings["typical_w"] == {}
+    assert await c.save_settings({"typical_w": {"pod": 3, "tv": 60.5}}) == {}
+    assert c.settings["typical_w"] == {"pod": 3, "tv": 60.5}
+    for bad in ({"pod": -1}, {"pod": 3001}, {"pod": "3"}, {"pod": True}, ["pod"], {"": 3}):
+        assert await c.save_settings({"typical_w": bad}) == {"typical_w": "invalid:typical_w"}, bad

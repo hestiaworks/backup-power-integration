@@ -95,11 +95,13 @@
         ["Boiler outlet", "Utility Room", "on", 46, "measured", null, null], ["Living Room lights", "Living Room", "on", 41, "measured", null, null],
         ["Kitchen lights", "Kitchen", "on", 32, "measured", null, null], ["Bathroom lights", "Bathroom", "on", 4, "measured", null, null],
         ["TV", "Living Room", "off", null, "learned", 85, 2], ["Office wall LED", "Office", "off", null, "learned", 4, 1],
-        ["Bedroom TV", "Bedroom", "off", null, "unknown", null, null], ["Staircase LED", "Stairs", "on", null, "unknown", null, null]]
-        .map(([name, area, state, w, kind, learned_w, outages], i) => ({ id: `i${i}`, name, area, state, w, kind, learned_w, outages })) } : {
+        ["Bedroom TV", "Bedroom", "off", null, "unknown", null, null], ["Staircase LED", "Stairs", "on", 6, "typical", null, null]]
+        .map(([name, area, state, w, kind, learned_w, outages], i) => ({ id: `i${i}`, name, area, state, w, kind, learned_w, outages })),
+      unmetered: [{ id: "i4", name: "TV", area: "Living Room", learned_w: 85, outages: 2 }, { id: "i6", name: "Bedroom TV", area: "Bedroom", learned_w: null, outages: null },
+        { id: "i7", name: "Staircase LED", area: "Stairs", learned_w: null, outages: null }] } : {
       mode: "outage", total_w: 472, known_w: 240, other_w: 232, min_w: 20, small_w: 14, settled: true,
       rows: [["TV", "Living Room", 85, "learned"], ["Boiler outlet", "Utility Room", 46, "measured"], ["Living Room lights", "Living Room", 41, "measured"],
-        ["Kitchen lights", "Kitchen", 32, "measured"], ["Kitchen LED", "Kitchen", 22, "learned"], ["Bedroom TV", "Bedroom", null, "unknown"]]
+        ["Kitchen lights", "Kitchen", 32, "measured"], ["Kitchen LED", "Kitchen", 22, "learned"], ["HomePod", "Living Room", 3, "typical"], ["Bedroom TV", "Bedroom", null, "unknown"]]
         .map(([name, area, w, kind], i) => ({ id: `d${i}`, name, area, w, kind })),
       small: [["Bathroom lights", "Bathroom", 4, "measured"], ["Office wall LED", "Office", 4, "learned"], ["Hallway LED", "Hallway", 3, "learned"],
         ["Toilet lights", "Toilet", 1, "measured"], ["Bedroom lights", "Bedroom", 1, "measured"], ["Dressing lights", "Bedroom", 1, "measured"]]
@@ -209,7 +211,7 @@
     cycles_entity: "sensor.delta_2_max_cycles", power_in_entity: "sensor.delta_2_max_total_in_power", power_out_entity: "sensor.delta_2_max_total_out_power",
     time_to_full_entity: null, time_left_entity: null, max_charge_entity: "number.delta_2_max_max_charge_level", min_discharge_entity: "number.delta_2_max_min_discharge_level",
     ac_timeout_entity: "select.delta_2_max_ac_timeout", connection_entity: "sensor.delta_2_max_status",
-    phones: ["mobile_app_iphone_taras"], ask_ha: true, ask_keep: true, manage_charging: true, drawing_min_w: 20, quick_check: true, quick_on_draw: true, quick_every_s: 30, quick_draw_w: 30, ask_panels: true, panels: "all", phone_alert: "time_sensitive", capacity_wh: 2048,
+    phones: ["mobile_app_iphone_taras"], ask_ha: true, ask_keep: true, manage_charging: true, drawing_min_w: 20, typical_w: { i7: 6 }, quick_check: true, quick_on_draw: true, quick_every_s: 30, quick_draw_w: 30, ask_panels: true, panels: "all", phone_alert: "time_sensitive", capacity_wh: 2048,
   };
   if (STATE === "unconfigured") for (const k of Object.keys(settings)) if (k.endsWith("_entity")) settings[k] = null;
   const st = (id, name, state, attrs = {}) => [id, { entity_id: id, state, attributes: { friendly_name: name, ...attrs }, last_changed: iso(now - 3 * hour) }];

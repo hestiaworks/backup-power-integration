@@ -2311,6 +2311,16 @@ class BackupPowerPage extends HTMLElement {
     if (!this._draft || !el.dataset.field) return;
     const key = el.dataset.field;
     if (el.type === "checkbox") return; // a click
+    if (key.startsWith("typical_w:")) {
+      // What's drawing: one device's typical draw, kept in the typical_w setting; empty = not set.
+      const id = key.slice("typical_w:".length), n = Number(el.value), next = { ...(this._draft.typical_w || {}) };
+      if (el.value.trim() === "") delete next[id];
+      else if (Number.isFinite(n)) next[id] = n;
+      else return;
+      this._draft.typical_w = next;
+      if (e.type === "change") this._render(); else this._refreshSaveBar();
+      return;
+    }
     if (el.type === "number") {
       const n = Number(el.value);
       if (el.value === "" || !Number.isFinite(n)) return;
@@ -2778,8 +2788,9 @@ class BackupPowerPage extends HTMLElement {
     if (!rows.length) return `<section>${intro}</section><section><div class="sl">On the battery line</div><div class="band"><div class="row"><div class="grow small">Nothing worked out yet. The list is made in the next outage, three minutes in: every device still reachable while the grid is off is on the battery line.</div></div></div></section>`;
     const how = (r) => r.kind === "measured" ? ["measured", ""] : r.kind === "learned"
       ? [r.state === "on" ? "learned in an outage" : `≈${r.learned_w} W when on · learned in ${plural(r.outages || 1, "outage", "outages")}`, ""]
-      : ["not learned yet", " unk"];
-    const now = (r) => r.state === "unknown" ? "—" : r.w != null ? `${r.kind === "learned" ? "≈" : ""}${r.w} W` : r.state;
+      : r.kind === "typical" ? ["typical, from Settings", ""]
+        : ["not learned yet · a typical draw can be set in Settings", " unk"];
+    const now = (r) => r.state === "unknown" ? "—" : r.w != null ? `${r.kind === "learned" || r.kind === "typical" ? "≈" : ""}${r.w} W` : r.state;
     const body = rows.map((r) => { const [h, u] = how(r); return `<div class="dw-row idle"><div class="nm">${esc(r.name)}</div><div class="area small">${esc(r.area || "—")}</div><div class="w">${esc(now(r))}</div><div class="how${u}">${esc(h)}</div><div class="area-m${u}">${esc([r.area, h].filter(Boolean).join(" · "))}</div></div>`; }).join("");
     const when = t.learned_at ? ` <span class="est">— worked out in the outages, last on ${this._dm(T(t.learned_at))} at ${this._hm(T(t.learned_at))}</span>` : "";
     return `<section>${intro}</section><section><div class="sl">On the battery line${when}</div><div class="band">
@@ -2791,12 +2802,13 @@ class BackupPowerPage extends HTMLElement {
     const total = t.total_w, all = !!this._s.drawAll;
     const pct = (w) => total > 0 ? Math.max(w > 0 ? 1 : 0, Math.min(100, Math.round(w / total * 100))) : 0;
     const known = Math.min(t.known_w, total), other = t.other_w ?? 0;
-    const kindText = (r) => r.kind === "measured" ? "measured" : r.kind === "learned" ? "learned in an outage" : "on · draw not known yet";
+    const kindText = (r) => r.kind === "measured" ? "measured" : r.kind === "learned" ? "learned in an outage"
+      : r.kind === "typical" ? "typical, from Settings" : "on · draw not known yet";
     const row = (r) => {
-      const w = r.w == null ? "?" : `${r.kind === "learned" ? "≈" : ""}${r.w} W`;
+      const w = r.w == null ? "?" : `${r.kind === "learned" || r.kind === "typical" ? "≈" : ""}${r.w} W`;
       const unk = r.kind === "unknown" ? " unk" : "";
       return `<div class="dw-row"><div class="nm">${esc(r.name)}</div><div class="area small">${esc(r.area || "—")}</div>
-        <div class="dw-bar"><i class="${r.kind === "learned" ? "lr" : ""}" style="width:${r.w == null ? 0 : pct(r.w)}%"></i></div>
+        <div class="dw-bar"><i class="${r.kind === "learned" || r.kind === "typical" ? "lr" : ""}" style="width:${r.w == null ? 0 : pct(r.w)}%"></i></div>
         <div class="w">${w}</div><div class="how${unk}">${kindText(r)}</div>
         <div class="area-m${unk}">${esc([r.area, kindText(r)].filter(Boolean).join(" · "))}</div></div>`;
     };
@@ -3315,9 +3327,20 @@ class BackupPowerPage extends HTMLElement {
 
   // ---- Settings -------------------------------------------------------
 
-  _num(field, value, { step = 1, min = null, max = null, unit = "", aria = "" } = {}) {
+  /** What's drawing settings: a typical draw for each device on the battery line with no meter. */
+  _typicalRows(d) {
+    const list = this._data?.drawing?.unmetered || [];
+    const head = `<div class="row tall"><div class="grow"><div>Typical draw of devices with no meter</div><div class="sub">These are on the battery line but nothing measures them. A number here shows on the tab, marked typical, until an outage teaches the real draw, which then wins. Leave empty if you don’t know.</div></div></div>`;
+    if (!list.length) return `${head}<div class="row"><div class="grow small">None known yet: the battery line is worked out three minutes into the next outage.</div></div>`;
+    const typ = d.typical_w || {};
+    return head + list.map((x) => `<div class="row tall"><div class="grow"><div>${esc(x.name)}</div><div class="sub">${esc([x.area,
+      x.learned_w != null ? `learned ≈${x.learned_w} W in ${plural(x.outages || 1, "outage", "outages")}, used instead` : null].filter(Boolean).join(" · "))}</div></div>
+      ${this._num(`typical_w:${x.id}`, typ[x.id], { min: 0, max: 3000, unit: "W", aria: `${x.name}, typical draw in watts`, nullable: true, placeholder: "?" })}</div>`).join("");
+  }
+
+  _num(field, value, { step = 1, min = null, max = null, unit = "", aria = "", nullable = false, placeholder = "" } = {}) {
     const shown = value == null ? "" : value;
-    const input = `<input class="inp" type="number" inputmode="decimal" step="${step}"${min != null ? ` min="${min}"` : ""}${max != null ? ` max="${max}"` : ""} data-field="${field}" value="${shown}" aria-label="${esc(aria)}">`;
+    const input = `<input class="inp" type="number" inputmode="decimal" step="${step}"${min != null ? ` min="${min}"` : ""}${max != null ? ` max="${max}"` : ""} data-field="${esc(field)}"${nullable ? ' data-nullable="1"' : ""}${placeholder ? ` placeholder="${esc(placeholder)}"` : ""} value="${shown}" aria-label="${esc(aria)}">`;
     const err = this._fieldErrFor(field);
     return `<div class="inpu">${stepperHtml(input, { min, max, value: shown, err })}<span class="small">${esc(unit)}</span>${ferrHtml(err)}</div>`;
   }
@@ -3426,7 +3449,7 @@ class BackupPowerPage extends HTMLElement {
       this._field("Wait for an answer", this._num("off_answer_min", d.off_answer_min, { min: 1, max: 240, unit: "min", aria: "Wait for an answer, outage didn’t come" }))}${
       this._field("If nobody answers", this._seg("off_answer", d.off_answer, "If nobody answers, outage didn’t come"))}</div></div></section>`);
     sec.push(`<section><div class="sl">What’s drawing <span class="est">— the tab’s table while the battery carries the house</span></div><div class="band">
-      <div class="form">${this._field("Show devices that draw at least", this._num("drawing_min_w", d.drawing_min_w, { step: 5, min: 0, max: 500, unit: "W", aria: "Show devices that draw at least, watts" }), "Smaller ones fold into one line under the table, with Show all. “Not accounted for” always shows.")}</div></div></section>`);
+      <div class="form">${this._field("Show devices that draw at least", this._num("drawing_min_w", d.drawing_min_w, { step: 5, min: 0, max: 500, unit: "W", aria: "Show devices that draw at least, watts" }), "Smaller ones fold into one line under the table, with Show all. “Not accounted for” always shows.")}</div>${this._typicalRows(d)}</div></section>`);
     // Who is asked
     const phones = [...(this._settings?.phones || []), ...(d.phones || [])].filter((x, i, a) => a.indexOf(x) === i);
     const have = new Set(d.phones || []);

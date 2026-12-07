@@ -51,6 +51,11 @@ def validate_settings(hass: HomeAssistant, s: dict[str, Any], changed) -> dict[s
         elif key in _BOOLS:
             if not isinstance(v, bool):
                 bad(key)
+        elif key == "typical_w":
+            # What's drawing: device registry id → the typical W of a device with no meter.
+            if not isinstance(v, dict) or len(v) > 200 or not all(
+                    isinstance(d, str) and d and _number(w, 0, 3000) for d, w in v.items()):
+                bad(key)
         elif key == "phone_alert":
             if v not in PHONE_ALERTS:
                 bad(key)

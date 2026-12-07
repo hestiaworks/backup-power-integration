@@ -63,3 +63,12 @@ def test_fonts_are_the_shared_ones():
     if ufh.exists():  # the sibling is only there on a development machine
         for n in names:
             assert (ROOT / "frontend/fonts" / n).read_bytes() == (ufh / n).read_bytes(), n
+
+
+def test_what_s_drawing_shows_typical_draws_and_settings_asks_for_them():
+    """0.4.7: a device with no meter can have a typical draw, typed in Settings; the tab says so."""
+    from pathlib import Path
+    js = (Path(__file__).parent.parent / "custom_components/backup_power/frontend/backup-power-page.js").read_text()
+    for here in ('r.kind === "typical"', "typical, from Settings", "Typical draw of devices with no meter",
+                 'typical_w:${', 'key.startsWith("typical_w:")', "data-nullable"):
+        assert here in js, here

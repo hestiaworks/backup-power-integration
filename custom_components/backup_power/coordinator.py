@@ -36,7 +36,7 @@ from homeassistant.util import dt as dt_util
 from . import battery, energy
 from .asking import CLOSE_TITLE, TEST_NOTIFICATION, AskTargets, Asker, panel_devices
 from .charging import ChargeSettings, Charging
-from .drawing import Knowledge, gather, idle
+from .drawing import Knowledge, gather, idle, unmetered
 from .flow import (
     AcAlreadyOff, AcOff, AcOn, Ask, CloseQuestion, FireEvent, Flow, FlowSettings, NotAsked, Notice, Question,
     Recheck, RecordOutage, ResetTimer, StopRetry, WriteNote,
@@ -503,11 +503,13 @@ class BackupPowerCoordinator:
         if self.reading.state != "lost" or switch_of(self.hass, s, "ac_entity") is not True:
             if self.drawing_table is not None and self.drawing_table.get("mode") == "outage":
                 self.drawing.end_outage()
-            self.drawing_table = idle(self.drawing, devs)
+            self.drawing_table = idle(self.drawing, devs, s.get("typical_w") or {})
             return
         out_w = watts_of(state_of(self.hass, s, "power_out_entity"))
         self.drawing.observe(now, self.reading.since, devs, out_w)
-        self.drawing_table = self.drawing.table(now, self.reading.since, devs, out_w, s["drawing_min_w"])
+        self.drawing_table = {**self.drawing.table(now, self.reading.since, devs, out_w, s["drawing_min_w"],
+                                                   s.get("typical_w") or {}),
+                              "unmetered": unmetered(self.drawing, devs)}
         snap = self.drawing.snapshot()
         if self.store.extra.get("drawing") != snap:
             self.store.extra["drawing"] = snap

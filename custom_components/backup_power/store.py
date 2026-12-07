@@ -45,7 +45,8 @@ def default_settings() -> dict[str, Any]:
     for key in _DEVICE_ENTITIES + _DETAIL_ENTITIES:
         settings[key] = None
     settings.update(
-        phones=[], ask_ha=True, ask_panels=True, panels="all", phone_alert="time_sensitive", capacity_wh=None
+        phones=[], ask_ha=True, ask_panels=True, panels="all", phone_alert="time_sensitive", capacity_wh=None,
+        typical_w={},  # a fresh dict each time, never const's
     )
     return settings
 

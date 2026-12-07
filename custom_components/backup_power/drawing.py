@@ -5,9 +5,10 @@ three minutes into an outage, every device still reachable is remembered as on i
 gone unavailable as grid-only (Zigbee2MQTT needs a minute or two to notice), and the next
 outage corrects either. Until then, early in an outage, only devices already known show.
 
-A device with its own power sensor shows what it measures. One without (a TV, an LED strip)
-shows "?" until it has switched on or off during an outage while the rest stayed put: the jump
-in the battery's output is its draw, averaged over the last few. Whatever the battery gives
+A device with its own power meter (a sensor in W or kW) shows what it measures. One without (a
+TV, an LED strip) shows the typical draw the owner typed for it, else "?", until it has switched
+on or off during an outage while the rest stayed put: the jump in the battery's output is its
+draw, averaged over the last few, and that wins over the typed one. Whatever the battery gives
 beyond the known draws is "not accounted for": ordinary sockets, chargers, a lamp on no smart
 switch.
 
@@ -26,6 +27,10 @@ QUIET_W = 10.0  # measured devices may move this much meanwhile and the reading 
 LEARN_KEEP = 5  # the learned draw averages the last this-many readings
 _ON_DOMAINS = ("light", "switch", "fan", "media_player")
 _NOT_ON = ("off", "standby", "unavailable", "unknown", "")
+# The house's own software: a heating module's "heat output" is heat into the floor, not a socket's
+# draw, and its switches move nothing on the battery line. (The boiler itself is its outlet.)
+_SOFTWARE = ("mobile_app", "backup_power", "underfloor_heating", "room_thermostat", "ebus_boiler")
+_WATTS = {"w": 1.0, "kw": 1000.0}
 
 
 @dataclass(frozen=True)
@@ -102,8 +107,10 @@ class Knowledge:
                 self.learned[p["id"]] = {"w": round((cur["w"] * n + jump) / (n + 1), 1), "n": int(cur["n"]) + 1}
         self._pending = keep
 
-    def table(self, now: datetime, since: datetime, devs: list[Dev], out_w: float | None, min_w: float) -> dict:
+    def table(self, now: datetime, since: datetime, devs: list[Dev], out_w: float | None, min_w: float,
+              typical: dict[str, float] | None = None) -> dict:
         """What the Now page shows."""
+        typical = typical or {}
         settled = now - since >= SETTLE
         rows = []
         for d in devs:
@@ -117,7 +124,8 @@ class Knowledge:
                 w, kind = round(d.w), "measured"
             elif d.on:
                 got = self.learned.get(d.id)
-                w, kind = (round(got["w"]), "learned") if got else (None, "unknown")
+                w, kind = ((round(got["w"]), "learned") if got
+                           else (round(typical[d.id]), "typical") if d.id in typical else (None, "unknown"))
             else:
                 continue
             rows.append({"id": d.id, "name": d.name, "area": d.area, "w": w, "kind": kind,
@@ -135,8 +143,20 @@ class Knowledge:
         }
 
 
-def idle(k: Knowledge, devs: list[Dev]) -> dict:
+def unmetered(k: Knowledge, devs: list[Dev]) -> list[dict]:
+    """The devices on the battery line with no meter: Settings asks for their typical draw."""
+    out = []
+    for d in devs:
+        if d.id in k.reserve and not d.metered:
+            got = k.learned.get(d.id)
+            out.append({"id": d.id, "name": d.name, "area": d.area,
+                        "learned_w": round(got["w"]) if got else None, "outages": (got or {}).get("n")})
+    return sorted(out, key=lambda r: r["name"].lower())
+
+
+def idle(k: Knowledge, devs: list[Dev], typical: dict[str, float] | None = None) -> dict:
     """With the grid on: the devices known to be on the battery line, and what they draw now."""
+    typical = typical or {}
     rows = []
     for d in devs:
         if d.id not in k.reserve:
@@ -148,39 +168,45 @@ def idle(k: Knowledge, devs: list[Dev]) -> dict:
             state, kind = ("on" if w else "off"), "measured"
         else:
             state = "on" if d.on else "off" if d.reachable else "unknown"
-            w = learned if d.on else None
-            kind = "learned" if got else "unknown"
+            usual = learned if got else round(typical[d.id]) if d.id in typical else None
+            w = usual if d.on else None
+            kind = "learned" if got else "typical" if d.id in typical else "unknown"
         rows.append({"id": d.id, "name": d.name, "area": d.area, "state": state, "w": w, "kind": kind,
                      "learned_w": learned, "outages": (got or {}).get("n")})
     rows.sort(key=lambda r: (-(r["w"] or 0), r["name"].lower()))
     last = max(k.reserve.values(), default=None)
-    return {"mode": "idle", "rows": rows, "on_w": sum(r["w"] or 0 for r in rows), "learned_at": last}
+    return {"mode": "idle", "rows": rows, "on_w": sum(r["w"] or 0 for r in rows), "learned_at": last,
+            "unmetered": unmetered(k, devs)}
 
 
 def gather(hass, exclude_entities: set[str]) -> list[Dev]:
     """Every device with a power sensor, a light, a switch, a fan or a player, from the registries.
 
-    Left out: devices holding any of `exclude_entities` (the battery itself), phones, and this
-    integration's own. Config and diagnostic entities don't count.
+    Left out: devices holding any of `exclude_entities` (the battery itself), phones, and the house's
+    own software (_SOFTWARE). A meter is a power sensor in W or kW, diagnostic or not (Zigbee2MQTT
+    marks some outlets' meters so); config and diagnostic switches don't count.
     """
     from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
 
     ents, devs, areas = er.async_get(hass), dr.async_get(hass), ar.async_get(hass)
     by_dev: dict[str, list] = {}
     for e in ents.entities.values():
-        if e.device_id and not e.disabled_by and e.entity_category is None:
+        if e.device_id and not e.disabled_by and e.entity_category in (None, er.EntityCategory.DIAGNOSTIC):
             by_dev.setdefault(e.device_id, []).append(e)
     skip = {e.device_id for e in ents.entities.values() if e.entity_id in exclude_entities and e.device_id}
     out: list[Dev] = []
     for dev_id, es in by_dev.items():
-        if dev_id in skip or any(e.platform in ("mobile_app", "backup_power") for e in es):
+        if dev_id in skip or any(e.platform in _SOFTWARE for e in es):
             continue
         meters, switches = [], []
         for e in es:
             domain = e.entity_id.split(".", 1)[0]
             if domain == "sensor" and (e.device_class or e.original_device_class) == "power":
-                meters.append(e.entity_id)
-            elif domain in _ON_DOMAINS:
+                st = hass.states.get(e.entity_id)
+                unit = str((st.attributes.get("unit_of_measurement") if st else None) or e.unit_of_measurement or "").lower()
+                if unit in _WATTS:
+                    meters.append(e.entity_id)  # in W or kW: a pump level or a percentage is no draw
+            elif domain in _ON_DOMAINS and e.entity_category is None:
                 switches.append(e.entity_id)
         if not meters and not switches:
             continue
@@ -194,9 +220,7 @@ def gather(hass, exclude_entities: set[str]) -> list[Dev]:
             except (TypeError, ValueError):
                 v = None
             if v is not None:
-                if str(st.attributes.get("unit_of_measurement") or "").lower() == "kw":
-                    v *= 1000
-                w = (w or 0.0) + v
+                w = (w or 0.0) + v * _WATTS.get(str(st.attributes.get("unit_of_measurement") or "w").lower(), 1.0)
         on = any((st := hass.states.get(x)) is not None and st.state not in _NOT_ON for x in switches)
         device = devs.async_get(dev_id)
         if device is None or device.entry_type is not None:
