@@ -12,7 +12,9 @@ from enum import StrEnum
 from typing import Literal, Union
 
 from .const import (
-    DEFAULT_AC_OFF_AFTER_OUTAGE,
+    DEFAULT_BACK_ANSWER,
+    DEFAULT_BACK_ANSWER_MIN,
+    DEFAULT_BACK_ASK,
     DEFAULT_ASK_KEEP,
     DEFAULT_DOUBT_MIN,
     DEFAULT_KEEP_ANSWER,
@@ -46,6 +48,7 @@ class State(StrEnum):
     WAITING_FOR_CUT = "waiting_for_cut"
     ASKING_KEEP = "asking_keep"
     ASKING_OFF = "asking_off"
+    ASKING_BACK = "asking_back"  # the power is back: "turn AC off?"
     ON_BATTERY = "on_battery"
     RESTORING = "restoring"
 
@@ -60,7 +63,9 @@ class FlowSettings:
     off_answer_min: int = DEFAULT_OFF_ANSWER_MIN
     off_default: Answer = DEFAULT_OFF_ANSWER
     steady_min: int = DEFAULT_STEADY_GRID_MIN
-    ac_off_after_restore: bool = DEFAULT_AC_OFF_AFTER_OUTAGE
+    back_ask: bool = DEFAULT_BACK_ASK  # off: back_default applies once the grid is steady, nobody is asked
+    back_answer_min: int = DEFAULT_BACK_ANSWER_MIN
+    back_default: Answer = DEFAULT_BACK_ANSWER
     ask_keep: bool = DEFAULT_ASK_KEEP  # off: keep_default applies when the power goes, nobody is asked
     doubt_min: int = DEFAULT_DOUBT_MIN  # AC reading off by itself is trusted after this (no cloud recheck)
     timer_reset: bool = DEFAULT_TIMER_RESET  # switch AC off and on while waiting, so its own timer never ends it
@@ -74,7 +79,7 @@ class Question:
     asked_at: datetime
     deadline: datetime
     default: Answer
-    reason: str = "no_cut"  # an "off" question: "no_cut" (the cut didn't come) or "removed" (taken off the schedule)
+    reason: str = "no_cut"  # an "off" question: "no_cut" (the cut didn't come), "removed" (taken off the schedule) or "back" (the power came back)
 
 
 @dataclass
@@ -266,7 +271,9 @@ class Flow:
         else:
             self._present_since = None  # steady means continuously present
         acts += self._flush_pending_off(now, ac_on, grid)
-        if self.question is not None and now >= self.question.deadline:
+        if self.question is not None and now >= self.question.deadline and not (
+            self.question.reason == "back" and grid.state != "present"
+        ):  # "power is back": only decided on a grid read present, never on a hiccup that may be a new cut
             acts += self._apply(now, self.question.default, None)
         return acts
 
@@ -290,6 +297,8 @@ class Flow:
             return []
         if reason == "outage" and grid.state != "lost":
             return []  # the grid is back: AC stays on; dropped when the outage closes
+        if reason == "after_restore" and grid.state != "present":
+            return []  # HA may be on the battery again: only with the grid read present
         if self._off_failed and self._retry_at is not None and now < self._retry_at:
             return []
         until, here = self._pending_until, self._pending_here
@@ -437,9 +446,10 @@ class Flow:
             return acts
         if self.question is not None and self.question.kind == "off" and grid.state == "lost":
             # the planned cut came while HA was down: the question is moot
+            back = self.question.reason == "back"
             acts.append(CloseQuestion(self.question.id, "cancelled", None))
             self.question = None
-            self._go(State.WAITING_FOR_CUT, now)
+            self._go(State.STANDBY if back else State.WAITING_FOR_CUT, now)
         if self.question is not None:
             if now >= self.question.deadline:
                 acts += self._apply(now, self.question.default, None)
@@ -545,9 +555,11 @@ class Flow:
                 self._go(State.STANDBY, now)
                 after = self._arm(now, ac_on, windows)
                 if not after and self._should_off_after_restore(now, ac_on, windows, turned_on):
-                    after = [AcOff("after_restore")]
+                    after = self._after_restore(now)
                 acts += after
             return acts
+        if st is State.ASKING_BACK:
+            return acts + self._asking_back(now, ac_on, windows)
         if ac_on is True:
             self._seen_on = True
             self._doubt_until, self._off_trusted = None, False
@@ -702,12 +714,37 @@ class Flow:
         return any(k[0] == start for k in self._done)
 
     def _should_off_after_restore(self, now, ac_on, windows, turned_on) -> bool:
-        if not (self.settings.ac_off_after_restore and turned_on and ac_on):
-            return False
-        return not any(
+        """AC the module turned on for the outage, still on, and no planned cut near: it may go off."""
+        return bool(turned_on and ac_on) and not self._cut_near(now, windows)
+
+    def _cut_near(self, now, windows) -> bool:
+        return self.settings.use_schedule and any(
             w.start - AFTER_RESTORE_CLEAR <= now < w.end and not self._is_done(w)
             for w in windows
         )
+
+    def _after_restore(self, now) -> list[Action]:
+        """Asked, or the answer applied at once with nobody asked."""
+        if self.settings.back_ask:
+            return [self._ask(now, "off", "back")]
+        if self.settings.back_default == "keep":
+            return []
+        self._off_qid = self._off_by = None
+        return [AcOff("after_restore")]
+
+    def _asking_back(self, now, ac_on, windows) -> list[Action]:
+        """"Turn AC off?" with the power back: moot once AC reads off or a planned cut comes near."""
+        if ac_on is True and not self._cut_near(now, windows):
+            return []
+        if ac_on is None:
+            return []
+        acts: list[Action] = [CloseQuestion(self.question.id, "cancelled", None)]
+        self.question = None
+        self._go(State.STANDBY, now)
+        if ac_on:
+            acts += self._arm(now, ac_on, windows)
+            self._turned_on = self._armed is not None  # still the module's own on, from the outage
+        return acts
 
     # --- grid lost ------------------------------------------------------------
 
@@ -717,6 +754,10 @@ class Flow:
             acts.append(CloseQuestion(self.question.id, "cancelled", None))
             self.question = None
             self._go(State.WAITING_FOR_CUT, now)
+        if self.state is State.ASKING_BACK:
+            acts.append(CloseQuestion(self.question.id, "cancelled", None))
+            self.question = None
+            self._go(State.STANDBY, now)
         if self.note is None:
             acts += self._open_note(grid, level, windows)
         st = self.state
@@ -796,7 +837,9 @@ class Flow:
     def _ask(self, now: datetime, kind: Literal["keep", "off"], reason: str = "no_cut") -> Ask:
         s = self.settings
         minutes, default = (
-            (s.keep_answer_min, s.keep_default) if kind == "keep" else (s.off_answer_min, s.off_default)
+            (s.keep_answer_min, s.keep_default) if kind == "keep"
+            else (s.back_answer_min, s.back_default) if reason == "back"
+            else (s.off_answer_min, s.off_default)
         )
         self.question = Question(
             id=f"{kind}-{int(now.timestamp())}",
@@ -806,7 +849,8 @@ class Flow:
             default=default,
             reason=reason,
         )
-        self._go(State.ASKING_KEEP if kind == "keep" else State.ASKING_OFF, now)
+        self._go(State.ASKING_KEEP if kind == "keep" else State.ASKING_BACK if reason == "back"
+                 else State.ASKING_OFF, now)
         return Ask(self.question)
 
     def _apply(self, now: datetime, result: Answer, by: str | None, hold: bool = False) -> list[Action]:
@@ -830,6 +874,15 @@ class Flow:
                 self._pending_here = True
                 return acts + [self._write()]
             return acts + self._ac_off("outage")
+        if q.reason == "back":
+            self._go(State.STANDBY, now)
+            if result == "keep":
+                return acts
+            self._off_qid, self._off_by = q.id, by
+            if self._grid != "present":
+                self._pending_off, self._pending_here = "after_restore", True  # carried out once it reads present
+                return acts
+            return acts + self._ac_off("after_restore")
         # "turn AC off?" — the planned cut did not come
         if result == "keep":
             _, self._keep_until = self._armed_times()
@@ -896,7 +949,7 @@ class Flow:
         when no answer means off. "Keep on", an outage that ended with AC left on, and AC on by hand have none.
         """
         s = self.settings
-        if self.state is State.ASKING_OFF and self.question is not None:
+        if self.state in (State.ASKING_OFF, State.ASKING_BACK) and self.question is not None:
             return self.question.deadline if self.question.default == "off" else None
         if self.state in (State.ARMED, State.WAITING_FOR_CUT) and self._keep_until is None and s.off_default == "off":
             start, _ = self._armed_times()

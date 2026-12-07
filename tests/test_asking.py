@@ -401,3 +401,17 @@ async def test_panel_devices_does_not_read_the_whole_registry(hass: HomeAssistan
         m.setattr(reg, "devices", NoMapping())
         found = panel_devices(hass)
     assert sorted(d.id for d in found) == sorted(ids)
+
+
+def test_texts_for_the_power_back_question():
+    from datetime import datetime, timedelta, timezone
+
+    from custom_components.backup_power.flow import CloseQuestion, Question
+    from custom_components.backup_power.view import answer_log, ask_text, nobody_answered_off_log
+
+    t = datetime(2026, 12, 7, 16, 32, tzinfo=timezone.utc)
+    q = Question("off-1", "off", t, t + timedelta(minutes=5), "off", "back")
+    assert ask_text(q) == ("The power is back", "Turn the battery’s AC off? AC turns off in 5 min unless you answer.")
+    assert answer_log(CloseQuestion("off-1", "keep", None), "off", 30, "back") == (
+        "AC kept on — nobody answered", "As set", "No answer")
+    assert nobody_answered_off_log("off", 30, reason="back")[1] == "The power was back and the grid steady"

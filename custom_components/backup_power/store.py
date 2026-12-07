@@ -92,8 +92,12 @@ class BackupPowerStore:
         saved.pop("critical_keep", None)
         # 0.3.0's "show on Now" switch; What's drawing is a tab of its own since 0.4.0.
         saved.pop("drawing_show", None)
-        # Never on the page before 0.4.10, so a stored value was never chosen: the new key's default applies.
+        # Never on the page before 0.4.10, so a stored value was never chosen: the defaults apply.
         saved.pop("ac_off_after_restore", None)
+        # 0.4.10's one switch became ask / wait / if nobody answers in 0.4.11; its choice carries over.
+        old = saved.pop("ac_off_after_outage", None)
+        if isinstance(old, bool):
+            saved.setdefault("back_answer", "off" if old else "keep")
         self.settings = {**default_settings(), **saved}
         self.flow = data.get("flow")
         self.charging = data.get("charging")

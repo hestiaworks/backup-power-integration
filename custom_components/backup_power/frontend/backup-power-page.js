@@ -34,6 +34,8 @@ const installFonts = () => {
   document.head.appendChild(style);
 };
 
+// Today and tomorrow: a time label's width, and the bar widths its hiding is worked out for.
+const TL_LW = 64, TL_MIN = 120, TL_MAX = 1600, TL_STEP = 20;
 const STYLES = `
 .bp{--canvas:#0E1012;--surface:#171B1F;--raised:#242B33;--wash:#33200F;--ink:#F2F5F7;--muted:#949CA3;--disabled:#4A5158;--line:#2F373E;--accent:#F36D21;--accent-ink:#FF9455;--on-accent:#0E1012;--danger:#D24A3F;--ok:#34C759;--ok-wash:#12301E;--pending:#FF9500;--c-flow:#F36D21;--c-return:#5B9BEF;--c-set:#F2F5F7;--c-flame:#FF9500;--c-base:#3A434C;--c-hw:#B08CF0;--danger-wash:#3A1714;--c-fsup:#E0B84A;--c-fret:#4FB3A0;
 --c-plan:#FF9500;--c-off:#5B9BEF;--c-batt:#4FB3A0;
@@ -247,6 +249,26 @@ section{min-width:0}
 .tl-ax span:first-child{transform:none}
 .tl-ax span:last-child{transform:translateX(-100%)}
 .tl-txt{grid-column:2;font:400 13px/1.45 Barlow;color:var(--muted)}
+.tl-bar{margin-top:18px}
+.tl-bar.has-now{margin-top:34px}
+.tl-bar.has-off{margin-bottom:18px}
+.tl-labs{position:absolute;left:0;right:0;bottom:calc(100% + 3px);height:14px;pointer-events:none;container-type:inline-size}
+.tl-labs.off{bottom:auto;top:calc(100% + 3px)}
+.tl-lab{position:absolute;top:0;width:${TL_LW}px;text-align:center;font:500 11px/14px Barlow;color:var(--c-plan);white-space:nowrap}
+.tl-labs.off .tl-lab{color:var(--c-off)}
+${Array.from({ length: (TL_MAX - TL_MIN) / TL_STEP + 2 }, (_, i) => TL_MIN + i * TL_STEP).map((w) => `@container (max-width:${w - 1}px){.tl-lab.hw-${w}{visibility:hidden}}`).join("\n")}
+.tl-hit{cursor:pointer;outline:none}
+.tl-hit:focus-visible{box-shadow:0 0 0 2px var(--ink)}
+.tl-off.tl-hit{z-index:1}
+.tl-pop{display:none;position:absolute;top:calc(100% + 8px);left:50%;transform:translateX(-50%);z-index:5;padding:6px 10px;background:var(--surface);border:1px solid var(--line);box-shadow:0 4px 14px rgba(0,0,0,.4);font:500 12px/1.35 Barlow;color:var(--ink);white-space:nowrap;pointer-events:none}
+.tl-pop.l{left:0;transform:none}
+.tl-pop.r{left:auto;right:0;transform:none}
+.tl-off .tl-pop{top:calc(100% + 15px)}
+.tl-hit.picked>.tl-pop,.tl-hit:focus-visible>.tl-pop{display:block}
+@media (hover:hover){.tl-hit:hover>.tl-pop{display:block}}
+.tl-cur{position:absolute;top:-3px;bottom:-3px;width:1px;background:var(--muted);pointer-events:none;z-index:3}
+.tl-cur span{position:absolute;top:calc(100% + 2px);left:50%;transform:translateX(-50%);padding:1px 4px;background:var(--surface);font:500 11px/1.2 Barlow;color:var(--ink);white-space:nowrap}
+.tl-now span{bottom:calc(100% + 20px)}
 .tl-txt b{color:var(--ink);font-weight:600}
 
 /* Backup power: history bars */
@@ -398,6 +420,7 @@ section{min-width:0}
  .tl-row{grid-template-columns:minmax(0,1fr)}
  .tl-txt{grid-column:1}
  .tl-ax{margin-left:0}
+ .tl-pop{white-space:normal;width:max-content;max-width:220px}
  .tl-ax span.m{display:none}
  .ob{padding:14px 12px 10px}
  .ob-plot,.ob-days{gap:4px}
@@ -839,7 +862,8 @@ const FIELD_LABELS = {
   keep_answer: "If nobody answers (power out)", off_wait_min: "Ask to turn AC off after", off_answer_min: "Wait for an answer (outage didn’t come)",
   off_answer: "If nobody answers (outage didn’t come)", phones: "Phones", ask_ha: "Home Assistant", ask_panels: "Panels",
   manage_charging: "Charge the battery through the charger outlet", charge_start_below: "Start charging below", charge_stop_at: "Stop charging at",
-  ac_off_after_outage: "Turn AC off once the grid is steady", steady_grid_min: "After an outage, wait for a steady grid", topup_hours: "Top up before a planned outage",
+  back_ask: "Ask whether to turn the battery’s AC off", back_answer_min: "Wait for an answer (power back)",
+  back_answer: "If nobody answers (power back)", steady_grid_min: "After an outage, wait for a steady grid", topup_hours: "Top up before a planned outage",
   near_checks: "Check more often near a planned outage", near_removed_every_min: "Taken off near its start: check every",
   timer_reset: "Restart the battery’s AC timer while waiting", timer_reset_min: "Switch AC off and on again every",
   cloud_recheck: "Ask the battery’s cloud again when in doubt", doubt_min: "Trust AC reading off by itself after",
@@ -1965,7 +1989,22 @@ class BackupPowerPage extends HTMLElement {
       this._click(e);
       // An (i) bubble closes on a click anywhere else, like the Linked modules one.
       if (open && !inside && this._s.openInfo === open) this._set({ openInfo: null });
+      if (this._s.tlPick && !e.target.closest(".tl-hit")) this._set({ tlPick: null });
     });
+    // Today and tomorrow: with a mouse, a thin line and the time under the pointer.
+    this._root.addEventListener("pointermove", (e) => {
+      if (e.pointerType !== "mouse") return;
+      const bar = e.target.closest?.(".tl-bar");
+      for (const c of this._root.querySelectorAll(".tl-cur")) if (c.parentElement !== bar) c.remove();
+      if (!bar) return;
+      const box = bar.getBoundingClientRect(), f = Math.max(0, Math.min(1, (e.clientX - box.left) / box.width));
+      const d0 = Number(bar.dataset.d0), d1 = Number(bar.dataset.d1);
+      let cur = bar.querySelector(".tl-cur");
+      if (!cur) { cur = document.createElement("div"); cur.className = "tl-cur"; cur.innerHTML = "<span></span>"; bar.append(cur); }
+      cur.style.left = `${(f * 100).toFixed(2)}%`;
+      cur.firstChild.textContent = this._hm(d0 + f * (d1 - d0));
+    });
+    this._root.addEventListener("pointerleave", () => { for (const c of this._root.querySelectorAll(".tl-cur")) c.remove(); }, true);
     this._root.addEventListener("keydown", (e) => {
       if (this._dz) {
         // The confirmation holds the keyboard: Escape cancels, Tab stays on its two buttons.
@@ -2208,6 +2247,7 @@ class BackupPowerPage extends HTMLElement {
     const d = this._draft;
     if (act === "dz-ok" || act === "dz-cancel") { this._dzDone(act === "dz-ok"); return; }
     if (act === "noop" || this._dz) return;
+    if (act === "tl-pick") { this._set({ tlPick: this._s.tlPick === v ? null : v }); return; }
     if (act === "toggle" && d && DANGER.has(v)) { this._dzAsk(v, d[v] === false); return; }
     if (act === "set" && d && DANGER.has(v.split("|")[0])) {
       const [k, val] = v.split("|");
@@ -2663,10 +2703,11 @@ class BackupPowerPage extends HTMLElement {
       const text = out
         ? (off ? `The house is running from the battery. If nobody answers by ${by}, AC turns off — and Home Assistant goes off with it. After that, only the battery’s own app or buttons can turn it back on.`
           : `The house is running from the battery. If nobody answers by ${by}, AC stays on until the power is back.`)
+        : q.reason === "back" ? `The power has been back for a while and the grid is steady. AC still carries nothing. If nobody answers by ${by}, ${off ? "AC turns off" : "AC stays on"}. Home Assistant stays on either way.`
         : `${q.reason === "removed" ? "The provider took the planned outage off the schedule, and the power is on." : w ? `The outage was planned for ${this._win(w)}, but the power is still on.` : "The planned outage didn’t come: the power is still on."} If nobody answers by ${by}, ${off ? "AC turns off" : "AC stays on"}. Home Assistant stays on either way.`;
       const [yes, no] = out ? [["Keep on", "keep"], ["Turn off", "off"]] : [["Turn off now", "off"], ["Keep on", "keep"]];
       const where = this._askedOn();
-      const title = out ? "Power is out. Keep the battery’s AC on?" : q.reason === "removed" ? "The planned outage was taken off the schedule. Turn the battery’s AC off?" : "The planned outage didn’t come. Turn the battery’s AC off?";
+      const title = out ? "Power is out. Keep the battery’s AC on?" : q.reason === "back" ? "Power is back. Turn the battery’s AC off?" : q.reason === "removed" ? "The planned outage was taken off the schedule. Turn the battery’s AC off?" : "The planned outage didn’t come. Turn the battery’s AC off?";
       return `<section><div class="askq ${out ? "out" : "idle"}" role="alertdialog" aria-label="${esc(title)}">
         <div class="qhead"><div class="qtitle">${esc(title)}</div><div class="clock"><span class="small">${off ? "AC turns off in" : "Answer within"}</span><b aria-live="polite">${Math.floor(left / 60)}:${pad2(left % 60)}</b></div></div>
         <div class="qbar"><div style="width:${((left / total) * 100).toFixed(1)}%"></div></div>
@@ -2691,7 +2732,7 @@ class BackupPowerPage extends HTMLElement {
     if (a && now - T(a.at) < 600 && a.kind === "You") {
       const where = (a.why || "").replace(/^Answered on /, "");
       const kept = /kept/.test(a.text);
-      const text = kept ? `You kept AC on · ${where}, ${this._hm(T(a.at))}. The battery runs the house until the grid is back.`
+      const text = kept ? `You kept AC on · ${where}, ${this._hm(T(a.at))}.${d.grid?.outage ? " The battery runs the house until the grid is back." : ""}`
         : `You turned AC off · ${where}, ${this._hm(T(a.at))}. It turns on again if the power goes.`;
       return `<section><div class="answered" role="status"><span class="grow">${esc(text)}</span><span class="status online">Answered</span></div></section>`;
     }
@@ -2891,7 +2932,7 @@ class BackupPowerPage extends HTMLElement {
     else if (!b.reachable) acNote = "The battery doesn’t answer · see Problems";
     else if (b.ac_on && g.outage) acNote = kept && d.note?.decision === "keep" ? `Kept on by you at ${this._hm(T(kept.at))}` : "The house runs from the battery";
     else if (b.ac_on && w && T(w.start) - lead * 60 - 300 <= now) acNote = `On since ${acOn ? this._hm(T(acOn.at)) : this._hm(T(d.state_since))} · the grid still runs the house`;
-    else if (b.ac_on) acNote = s.ac_off_after_outage !== false ? "Turns off once the grid is steady" : "Left on after the outage, as set";
+    else if (b.ac_on) acNote = s.back_ask ? "You’re asked once the grid is steady" : s.back_answer !== "keep" ? "Turns off once the grid is steady" : "Left on after the outage, as set";
     else if (w && PeriodKit.dayIn(T(w.start), this._tz()) === this._today()) acNote = `Turns on at ${this._hm(T(w.start) - lead * 60)}, ${lead} min before the outage`;
     else if (w) acNote = `Turns on at ${this._hm(T(w.start) - lead * 60)} tomorrow`;
     else if (acOff && /^Grid steady/.test(acOff.why || "")) acNote = `Turned off ${this._hm(T(acOff.at))}, the grid was steady`;
@@ -3011,11 +3052,42 @@ class BackupPowerPage extends HTMLElement {
         text: pM.length ? `${planned(pM, m1)}${updated ? ` · published ${this._hm(updated)}` : ""}` : planned(pM, m1),
         aria: `Tomorrow: planned ${pM.map(([a, b]) => hmIn(a, b, m1)).join(", ") || "nothing"}` },
     ];
-    const rows = days.map((x) => `<div class="tl-row"><div class="tl-day">${x.name}<small>${esc(x.date)}</small></div>
-      <div class="tl-bar" role="img" aria-label="${esc(x.aria)}">${grid24}${x.plan.map(([a, b]) => `<div class="tl-plan" style="${span(a, b, x.d0, x.d1)}"></div>`).join("")}${
-        x.off.map(([a, b]) => `<div class="tl-off" style="${span(a, b, x.d0, x.d1)}"></div>`).join("")}${
-        x.now ? `<div class="tl-now" style="left:${pct(now, x.d0, x.d1).toFixed(2)}%"><span>now</span></div>` : ""}</div>
-      <div class="tl-txt">${esc(x.text)}</div></div>`).join("");
+    // Each block: its times above it (planned) or under it (power off), and a details box on tap or hover.
+    const pick = this._s.tlPick;
+    const side = (a, b, d0, d1) => { const c = (pct(a, d0, d1) + pct(b, d0, d1)) / 2; return c < 35 ? " l" : c > 65 ? " r" : ""; };
+    const block = (cls, key, a, b, x, label, pop) => `<div class="${cls} tl-hit${pick === key ? " picked" : ""}" style="${span(a, b, x.d0, x.d1)}" data-act="tl-pick" data-v="${key}" role="button" tabindex="0" aria-label="${esc(pop)}"><span class="tl-pop${side(a, b, x.d0, x.d1)}">${esc(pop)}</span></div>`;
+    // A label is centred over its block, kept inside the bar, and may be wider than the block; it hides
+    // (by a container query) only where the bar is too narrow to keep it clear of its neighbours.
+    const labs = (items, x) => {
+      const cs = items.map(([a, b]) => (pct(a, x.d0, x.d1) + pct(b, x.d0, x.d1)) / 200);
+      const ext = (c, w) => { const l = Math.max(0, Math.min(c * w - TL_LW / 2, w - TL_LW)); return [l, l + TL_LW]; };
+      return items.map(([, , text], i) => {
+        let need = 0;
+        for (let w = TL_MAX; w >= TL_MIN && !need; w -= TL_STEP) {
+          const [l, r] = ext(cs[i], w);
+          if ([i - 1, i + 1].some((j) => j >= 0 && j < cs.length && (([l2, r2]) => l < r2 + 6 && l2 < r + 6)(ext(cs[j], w)))) need = w + TL_STEP;
+        }
+        const c = (cs[i] * 100).toFixed(2);
+        return `<span class="tl-lab${need ? ` hw-${need}` : ""}" style="left:clamp(0px,calc(${c}cqw - ${TL_LW / 2}px),calc(100cqw - ${TL_LW}px))">${esc(text)}</span>`;
+      }).join("");
+    };
+    const rows = days.map((x, r) => {
+      const plans = x.plan.map(([a, b], i) => block("tl-plan", `${r}p${i}`, a, b, x,
+        hmIn(a, b, x.d1), `Planned ${hmIn(a, b, x.d1)} · ${dur((b - a) / 60)}`)).join("");
+      const offs = x.off.map(([a, b, open], i) => {
+        const under = x.plan.find(([p0, p1]) => p0 < b && p1 > a);
+        const pop = open ? `Power off since ${this._hm(a)} · ${dur((b - a) / 60)} so far`
+          : `Power was off ${hmIn(a, b, x.d1)} · ${dur((b - a) / 60)}${under ? `, planned ${hmIn(under[0], under[1], x.d1)}` : ""}`;
+        return block("tl-off", `${r}o${i}`, a, b, x, "", pop);
+      }).join("");
+      const planLabs = labs(x.plan.map(([a, b]) => [a, b, hmIn(a, b, x.d1)]), x);
+      const offLabs = labs(x.off.map(([a, b, open]) => [a, b, hmIn(a, b, x.d1, open)]), x);
+      return `<div class="tl-row"><div class="tl-day">${x.name}<small>${esc(x.date)}</small></div>
+      <div class="tl-bar${x.now ? " has-now" : ""}${offLabs ? " has-off" : ""}" role="group" aria-label="${esc(x.aria)}" data-d0="${x.d0}" data-d1="${x.d1}">${grid24}<div class="tl-labs" aria-hidden="true">${planLabs}</div>${plans}${offs}${
+        offLabs ? `<div class="tl-labs off" aria-hidden="true">${offLabs}</div>` : ""}${
+        x.now ? `<div class="tl-now" style="left:${pct(now, x.d0, x.d1).toFixed(2)}%"><span>now ${this._hm(now)}</span></div>` : ""}</div>
+      <div class="tl-txt">${esc(x.text)}</div></div>`;
+    }).join("");
     return `<section><div class="sl">Today and tomorrow <span class="est">— planned by the schedule, and when the power was really off</span></div><div class="band"><div class="tl">${rows}
       <div class="tl-ax"><span>00</span><span class="m" style="left:12.5%">03</span><span style="left:25%">06</span><span class="m" style="left:37.5%">09</span><span style="left:50%">12</span><span class="m" style="left:62.5%">15</span><span style="left:75%">18</span><span class="m" style="left:87.5%">21</span><span style="left:100%">24</span></div></div>
       <div class="legend"><span><i class="sw box" style="border:2px solid var(--c-plan);background:transparent"></i>Planned outage</span><span><i class="sw box" style="background:var(--c-off)"></i>Power was off</span><span><i class="sw" style="width:2px;height:12px;background:var(--ink)"></i>Now</span></div></div></section>`;
@@ -3392,8 +3464,8 @@ class BackupPowerPage extends HTMLElement {
     return `<div class="inpu">${stepperHtml(input, { min, max, value: shown, err })}<span class="small">${esc(unit)}</span>${ferrHtml(err)}</div>`;
   }
 
-  _field(label, control, hint = "") {
-    return `<div class="field"><span class="fl">${esc(label)}</span>${control}${hint ? `<span class="hint">${esc(hint)}</span>` : ""}</div>`;
+  _field(label, control, hint = "", dim = false) {
+    return `<div class="field${dim ? " dim" : ""}"><span class="fl">${esc(label)}</span>${control}${hint ? `<span class="hint">${esc(hint)}</span>` : ""}</div>`;
   }
 
   _tog(key, on, aria) {
@@ -3489,10 +3561,12 @@ class BackupPowerPage extends HTMLElement {
     sec.push(`<section><div class="sl">When the power goes <span class="dz-tag">Danger zone</span></div><div class="band dz">
       <div class="dz-warn">${DZ_ICON}<span>These decide what happens to Home Assistant when the power goes and nobody answers. During an outage it runs from the battery: AC off turns it off too, and only the battery’s own app or buttons can bring it back. Each change asks you to confirm first.</span></div>
       <div class="row tall"><div class="grow"><div>Ask whether to keep the battery’s AC on</div><div class="sub">Off: nobody is asked; the answer below applies the moment the power goes.</div></div>${this._tog("ask_keep", d.ask_keep !== false, "Ask whether to keep AC on")}</div>
-      <div class="form${d.ask_keep !== false ? "" : " dim"}">${this._field("Wait for an answer", this._num("keep_answer_min", d.keep_answer_min, { min: 1, max: 240, unit: "min", aria: "Wait for an answer, power out" }))}${
+      <div class="form">${this._field("Wait for an answer", this._num("keep_answer_min", d.keep_answer_min, { min: 1, max: 240, unit: "min", aria: "Wait for an answer, power out" }), "", d.ask_keep === false)}${
         this._field("If nobody answers", this._seg("keep_answer", d.keep_answer, "If nobody answers, power out"))}</div></div></section>`);
     sec.push(`<section><div class="sl">When the power comes back</div><div class="band">
-      <div class="row tall"><div class="grow"><div>Turn AC off once the grid is steady</div><div class="sub">After ${esc(String(d.steady_grid_min ?? 5))} min of steady grid (set under Charging). Only AC the module turned on for the outage; AC you turned on yourself stays on, and so does AC with another planned outage about to start. Off: AC stays on until you or the battery’s own AC timeout turn it off.</div></div>${this._tog("ac_off_after_outage", d.ac_off_after_outage !== false, "Turn AC off once the grid is steady")}</div></div></section>`);
+      <div class="row tall"><div class="grow"><div>Ask whether to turn the battery’s AC off</div><div class="sub">Once the grid has been steady for ${esc(String(d.steady_grid_min ?? 5))} min (set under Charging). Off: nobody is asked; the answer below applies then. Only AC the module turned on for the outage, and never with another planned outage due within the hour.</div></div>${this._tog("back_ask", !!d.back_ask, "Ask whether to turn AC off when the power is back")}</div>
+      <div class="form">${this._field("Wait for an answer", this._num("back_answer_min", d.back_answer_min, { min: 1, max: 240, unit: "min", aria: "Wait for an answer, power back" }), "", !d.back_ask)}${
+        this._field("If nobody answers", this._seg("back_answer", d.back_answer, "If nobody answers, power back"), "Home Assistant stays on either way: the grid is there.")}</div></div></section>`);
     sec.push(`<section><div class="sl">When a planned outage doesn’t come</div><div class="band"><div class="form">${
       this._field("Ask to turn AC off after", this._num("off_wait_min", d.off_wait_min, { min: 1, max: 240, unit: "min past the planned start", aria: "Ask after, minutes past the planned start" }), "Home Assistant stays on either way: the grid is still there.")}${
       this._field("Wait for an answer", this._num("off_answer_min", d.off_answer_min, { min: 1, max: 240, unit: "min", aria: "Wait for an answer, outage didn’t come" }))}${

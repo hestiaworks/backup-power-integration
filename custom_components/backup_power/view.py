@@ -171,6 +171,8 @@ def ask_text(q: Question) -> tuple[str, str]:
     )
     if q.kind == "keep":
         return "Power is out", f"Keep the battery’s AC on? {tail}"
+    if q.reason == "back":
+        return "The power is back", f"Turn the battery’s AC off? {tail}"
     if q.reason == "removed":
         return "The planned outage was taken off the schedule", f"Turn AC off? {tail}"
     return "The planned outage didn’t come", f"Turn AC off? {tail}"
@@ -186,7 +188,7 @@ def result_text(a: CloseQuestion, failed_on: bool | None) -> str:
     return "No answer — AC kept on" if a.result == "keep" else "No answer — AC turned off"
 
 
-def answer_log(a: CloseQuestion, kind: str, off_wait_min: int) -> tuple[str, str | None, str]:
+def answer_log(a: CloseQuestion, kind: str, off_wait_min: int, reason: str = "no_cut") -> tuple[str, str | None, str]:
     """(what, why, source) for the activity log, in the canvas's shape."""
     if a.result == "cancelled":
         why = "The power came back" if kind == "keep" else "The power went out"
@@ -195,18 +197,20 @@ def answer_log(a: CloseQuestion, kind: str, off_wait_min: int) -> tuple[str, str
         what = "You kept AC on" if a.result == "keep" else "You turned AC off"
         return what, f"Answered on {a.by}", "You"
     if a.result == "keep":
-        why = "As set" if kind == "keep" else "Until the planned outage ends, as set"
+        why = "As set" if kind == "keep" or reason == "back" else "Until the planned outage ends, as set"
         return "AC kept on — nobody answered", why, "No answer"
     return "No answer — turning AC off", "As set", "No answer"
 
 
-def nobody_answered_off_log(kind: str, off_wait_min: int, removed: bool = False) -> tuple[str, str, str]:
+def nobody_answered_off_log(kind: str, off_wait_min: int, removed: bool = False, reason: str = "no_cut") -> tuple[str, str, str]:
     """The row once AC really went off after an unanswered question."""
     why = (
         "Home Assistant went off with it, as set"
         if kind == "keep"
+        else "The power was back and the grid steady"
+        if reason == "back"
         else "The planned outage was taken off the schedule"
-        if removed
+        if removed or reason == "removed"
         else f"The power was still on {off_wait_min} min after the planned start"
     )
     return "Battery AC turned off — nobody answered", why, "No answer"

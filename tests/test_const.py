@@ -9,7 +9,7 @@ def test_defaults_and_events():
     assert const.DEFAULT_KEEP_ANSWER_MIN == 5
     assert const.DEFAULT_OFF_WAIT_MIN == 30
     assert const.DEFAULT_OFF_ANSWER_MIN == 10
-    assert const.DEFAULT_AC_OFF_AFTER_OUTAGE is True
+    assert (const.DEFAULT_BACK_ASK, const.DEFAULT_BACK_ANSWER_MIN, const.DEFAULT_BACK_ANSWER) == (False, 5, "off")
     assert const.EVENT_RESTORED == "backup_power_restored"
     assert const.EVENT_OUTAGE_STARTED == "backup_power_outage_started"
 
@@ -19,4 +19,4 @@ def test_const_version_matches_manifest():
     from pathlib import Path
 
     manifest = json.loads((Path(const.__file__).parent / "manifest.json").read_text())
-    assert const.VERSION == manifest["version"] == "0.4.10"
+    assert const.VERSION == manifest["version"] == "0.4.11"

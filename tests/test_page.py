@@ -93,11 +93,28 @@ def test_devices_added_by_hand_show_on_the_tab_and_are_edited_in_settings():
         assert here in js, here
 
 
-def test_settings_has_the_ac_off_after_an_outage_switch():
-    """0.4.10: the rule existed since 0.1.0 with no switch; it gets one under When the power comes back."""
+def test_settings_when_the_power_comes_back_asks_like_when_it_goes():
+    """0.4.11: ask / wait for an answer / if nobody answers, as under When the power goes."""
     from pathlib import Path
     js = (Path(__file__).parent.parent / "custom_components/backup_power/frontend/backup-power-page.js").read_text()
-    for here in ("When the power comes back", 'this._tog("ac_off_after_outage"', 'ac_off_after_outage: "Turn AC off once the grid is steady"',
-                 "s.ac_off_after_outage !== false"):
+    for here in ("When the power comes back", 'this._tog("back_ask"', 'this._num("back_answer_min"', 'this._seg("back_answer"',
+                 'back_ask: "Ask whether to turn the battery’s AC off"', 'q.reason === "back"', "Power is back. Turn the battery’s AC off?"):
         assert here in js, here
-    assert "ac_off_after_restore" not in js
+    assert "ac_off_after_outage" not in js and "ac_off_after_restore" not in js
+
+
+def test_if_nobody_answers_stays_changeable_with_asking_off():
+    """With asking off, "If nobody answers" is what applies, so only the wait is dimmed (it was all dimmed, and locked)."""
+    from pathlib import Path
+    js = (Path(__file__).parent.parent / "custom_components/backup_power/frontend/backup-power-page.js").read_text()
+    assert '<div class="form${d.ask_keep !== false ? "" : " dim"}">' not in js
+    assert '"", d.ask_keep === false)' in js and '"", !d.back_ask)' in js
+
+
+def test_today_and_tomorrow_shows_times_on_the_blocks():
+    """0.4.11: each block has its times on it, a details box on tap or hover, and a time under the mouse."""
+    from pathlib import Path
+    js = (Path(__file__).parent.parent / "custom_components/backup_power/frontend/backup-power-page.js").read_text()
+    for here in ('data-act="tl-pick"', 'act === "tl-pick"', "tl-labs", "tl-pop", "tl-cur", "<span>now ${this._hm(now)}</span>",
+                 "Power was off ${hmIn(a, b, x.d1)} · ${dur((b - a) / 60)}", "@container (max-width:${w - 1}px){.tl-lab.hw-${w}"):
+        assert here in js, here

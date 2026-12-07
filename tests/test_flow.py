@@ -478,7 +478,7 @@ def test_outage_window_is_not_rearmed_after_restore():
 
 
 def test_ac_off_after_restore_setting():
-    f = armed_flow(FlowSettings(ac_off_after_restore=True))
+    f = armed_flow(FlowSettings())
     f.step(m(121), lost(m(120.5)), True, 80.0, [W])
     f.answer(m(122), f.question.id, "keep", None)
     f.step(m(180), present(m(180)), True, 60.0, [W, W2])
@@ -488,7 +488,6 @@ def test_ac_off_after_restore_setting():
 
 def test_ac_off_after_restore_not_when_owner_turned_ac_on():
     f = on_battery_flow()
-    f.settings.ac_off_after_restore = True
     f.step(m(60), present(m(60)), True, 60.0, [])
     assert not of(f.step(m(65), present(m(60)), True, 60.0, []), AcOff)
 
@@ -757,7 +756,7 @@ def test_failed_off_abandoned_when_owner_switches_ac():
 
 def test_failed_off_not_retried_once_grid_back_and_kept_on_recorded():
     f = failed_off_flow()
-    f.settings.ac_off_after_restore = False
+    f.settings.back_default = "keep"
     assert not of(f.step(m(130), present(m(130)), True, 80.0, [W]), AcOff)
     acts = f.step(m(136), present(m(130)), True, 70.0, [W])
     assert not of(acts, AcOff)
@@ -1088,7 +1087,7 @@ def test_keep_without_an_id_stops_a_failing_no_cut_off():
 def test_keep_stops_a_failing_after_restore_off():
     from custom_components.backup_power.flow import StopRetry
 
-    f = armed_flow(FlowSettings(ac_off_after_restore=True))
+    f = armed_flow(FlowSettings())
     f.step(m(121), lost(m(120.5)), True, 80.0, [W])
     f.answer(m(122), f.question.id, "keep", None)
     f.step(m(180), present(m(180)), True, 60.0, [W, W2])
@@ -1250,3 +1249,127 @@ def test_schedule_not_used_never_counts_as_taken_off():
     f = armed_flow()
     f.settings = FlowSettings(use_schedule=False)
     assert not of(f.step(m(113), present(), True, 80.0, []), Ask)
+
+
+# --- when the power comes back: asked, or the answer applies at once (0.4.11) ----
+
+
+def back_flow(**kw):
+    """Kept on through an outage the module had turned AC on for; the grid back at m(180)."""
+    f = armed_flow(FlowSettings(**kw))
+    f.step(m(121), lost(m(120.5)), True, 80.0, [W])
+    f.answer(m(122), f.question.id, "keep", None)
+    f.step(m(180), present(m(180)), True, 60.0, [W, W2])
+    return f
+
+
+def test_back_not_asked_with_keep_leaves_ac_on():
+    f = back_flow(back_default="keep")
+    acts = f.step(m(185), present(m(180)), True, 60.0, [W, W2])
+    assert not of(acts, AcOff) and not of(acts, Ask) and f.state is State.STANDBY
+
+
+def test_back_asked_once_the_grid_is_steady():
+    f = back_flow(back_ask=True, back_answer_min=7)
+    acts = f.step(m(185), present(m(180)), True, 60.0, [W, W2])
+    assert not of(acts, AcOff)
+    q = of(acts, Ask)[0].question
+    assert (q.kind, q.reason, q.default, q.deadline) == ("off", "back", "off", m(192))
+    assert f.state is State.ASKING_BACK
+    assert of(acts, RecordOutage)  # the outage is closed before the question
+
+
+def test_back_answered_off_turns_ac_off():
+    f = back_flow(back_ask=True)
+    qid = of(f.step(m(185), present(m(180)), True, 60.0, [W, W2]), Ask)[0].question.id
+    acts = f.answer(m(186), qid, "off", "Alex")
+    assert acts == [CloseQuestion(qid, "off", "Alex"), AcOff("after_restore")]
+    assert f.state is State.STANDBY and f.off_question_id == qid
+
+
+def test_back_answered_keep_leaves_ac_on():
+    f = back_flow(back_ask=True)
+    qid = of(f.step(m(185), present(m(180)), True, 60.0, [W, W2]), Ask)[0].question.id
+    assert f.answer(m(186), qid, "keep", "Alex") == [CloseQuestion(qid, "keep", "Alex")]
+    assert f.state is State.STANDBY
+    assert not of(f.step(m(200), present(m(180)), True, 60.0, [W, W2]), AcOff)
+
+
+def test_back_unanswered_gets_its_default():
+    f = back_flow(back_ask=True, back_answer_min=5, back_default="keep")
+    qid = of(f.step(m(185), present(m(180)), True, 60.0, [W, W2]), Ask)[0].question.id
+    assert not of(f.step(m(189), present(m(180)), True, 60.0, [W, W2]), CloseQuestion)
+    acts = f.step(m(190), present(m(180)), True, 60.0, [W, W2])
+    assert acts == [CloseQuestion(qid, "keep", None)]
+    f = back_flow(back_ask=True, back_answer_min=5)
+    qid = of(f.step(m(185), present(m(180)), True, 60.0, [W, W2]), Ask)[0].question.id
+    assert f.step(m(190), present(m(180)), True, 60.0, [W, W2]) == [CloseQuestion(qid, "off", None), AcOff("after_restore")]
+
+
+def test_back_question_closes_when_the_power_goes_again():
+    f = back_flow(back_ask=True)
+    qid = of(f.step(m(185), present(m(180)), True, 60.0, [W, W2]), Ask)[0].question.id
+    acts = f.step(m(187), lost(m(186.5)), True, 59.0, [W, W2])
+    assert acts[0] == CloseQuestion(qid, "cancelled", None)
+    q = of(acts, Ask)[0].question
+    assert q.kind == "keep" and f.state is State.ASKING_KEEP
+
+
+def test_back_question_closes_when_ac_reads_off():
+    f = back_flow(back_ask=True)
+    qid = of(f.step(m(185), present(m(180)), True, 60.0, [W, W2]), Ask)[0].question.id
+    assert f.step(m(186), present(m(180)), False, 60.0, [W, W2]) == [CloseQuestion(qid, "cancelled", None)]
+    assert f.state is State.STANDBY and f.question is None
+
+
+def test_back_question_closes_when_a_planned_outage_comes_near():
+    f = back_flow(back_ask=True, back_answer_min=60)
+    soon = Window(m(240), m(300), frozenset({"1.1"}))
+    qid = of(f.step(m(185), present(m(180)), True, 60.0, [W]), Ask)[0].question.id
+    acts = f.step(m(186), present(m(180)), True, 60.0, [W, soon])  # published meanwhile, 54 min away
+    assert acts[0] == CloseQuestion(qid, "cancelled", None) and not of(acts, AcOff)
+    acts = f.step(m(231), present(m(180)), True, 60.0, [W, soon])  # armed as usual, AC already on
+    assert f.armed_window == (soon.start, soon.end) and not of(acts, AcOn)
+
+
+def test_back_question_survives_a_restart():
+    f = back_flow(back_ask=True)
+    qid = of(f.step(m(185), present(m(180)), True, 60.0, [W, W2]), Ask)[0].question.id
+    g = Flow(FlowSettings(back_ask=True), f.snapshot())
+    assert g.state is State.ASKING_BACK and g.question.reason == "back"
+    assert g.boot(m(186), present(m(180)), True, 60.0, [W, W2]) == []
+    g = Flow(FlowSettings(back_ask=True), f.snapshot())
+    assert g.boot(m(186), lost(m(185.5)), True, 60.0, [W, W2])[0] == CloseQuestion(qid, "cancelled", None)
+    assert g.state is State.ON_BATTERY  # HA runs on the battery's AC: kept, never a planned-cut wait
+
+
+def test_back_off_planned_while_asked():
+    f = back_flow(back_ask=True, back_answer_min=5)
+    f.step(m(185), present(m(180)), True, 60.0, [W, W2])
+    assert f.planned_off_at() == m(190)
+
+
+def test_back_default_waits_for_a_grid_read_present():
+    # a Zigbee hiccup at the deadline may be a new outage: AC (and HA with it) is never cut on it
+    f = back_flow(back_ask=True, back_answer_min=5)
+    qid = of(f.step(m(185), present(m(180)), True, 60.0, [W, W2]), Ask)[0].question.id
+    assert f.step(m(190), UNKNOWN, True, 60.0, [W, W2]) == []
+    assert f.step(m(191), present(m(180)), True, 60.0, [W, W2]) == [CloseQuestion(qid, "off", None), AcOff("after_restore")]
+
+
+def test_back_answered_off_with_the_grid_unknown_waits_for_it():
+    f = back_flow(back_ask=True)
+    qid = of(f.step(m(185), present(m(180)), True, 60.0, [W, W2]), Ask)[0].question.id
+    f.step(m(186), UNKNOWN, True, 60.0, [W, W2])
+    assert f.answer(m(186.5), qid, "off", "Alex") == [CloseQuestion(qid, "off", "Alex")]
+    assert not of(f.step(m(187), UNKNOWN, True, 60.0, [W, W2]), AcOff)
+    assert of(f.step(m(188), present(m(180)), True, 60.0, [W, W2]), AcOff) == [AcOff("after_restore")]
+
+
+def test_back_answered_off_then_the_power_goes_never_cuts_ac():
+    f = back_flow(back_ask=True)
+    qid = of(f.step(m(185), present(m(180)), True, 60.0, [W, W2]), Ask)[0].question.id
+    f.step(m(186), UNKNOWN, True, 60.0, [W, W2])
+    f.answer(m(186.5), qid, "off", "Alex")
+    acts = f.step(m(187), lost(m(186)), True, 60.0, [W, W2])
+    assert not of(acts, AcOff) and of(acts, Ask)[0].question.kind == "keep"

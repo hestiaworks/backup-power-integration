@@ -187,7 +187,8 @@ class BackupPowerCoordinator:
             keep_answer_min=s["keep_answer_min"], keep_default=s["keep_answer"],
             no_cut_wait_min=s["off_wait_min"], off_answer_min=s["off_answer_min"],
             off_default=s["off_answer"], steady_min=s["steady_grid_min"],
-            ac_off_after_restore=s["ac_off_after_outage"], ask_keep=s["ask_keep"],
+            back_ask=s["back_ask"], back_answer_min=s["back_answer_min"], back_default=s["back_answer"],
+            ask_keep=s["ask_keep"],
             doubt_min=s["doubt_min"], timer_reset=s["timer_reset"], timer_reset_min=s["timer_reset_min"],
         )
 
@@ -585,7 +586,7 @@ class BackupPowerCoordinator:
                         q, on = questions[pending.id], isinstance(a, AcOn)
                         if ok and not on and pending.by is None and pending.result == "off":
                             await self._log(dt_util.utcnow(), *nobody_answered_off_log(
-                                q.kind, self.settings["off_wait_min"], q.reason == "removed"))
+                                q.kind, self.settings["off_wait_min"], reason=q.reason))
                         await self._close(pending, q, None if ok else on)
                         pending = None
                 elif isinstance(a, RecordOutage):
@@ -697,10 +698,12 @@ class BackupPowerCoordinator:
 
     async def _ask(self, now: datetime, q: Question) -> None:
         title, message = ask_text(q)
-        if q.kind == "off":
+        if q.kind == "off" and q.reason != "back":
             await self._record_no_cut(q)
         if q.kind == "keep":
             await self._log(now, "Power went out", "Asked whether to keep AC on", "Grid")
+        elif q.reason == "back":
+            await self._log(now, "Asked whether to turn AC off", "The power is back and the grid is steady", "Grid")
         elif q.reason == "removed":
             w = self.flow.armed_window
             what = "The planned outage" if w is None else f"The {hm(w[0])}–{hm(w[1])} outage"
@@ -741,7 +744,7 @@ class BackupPowerCoordinator:
             ex["last_nobody_answered_id"] = a.id
         if a.result == "keep":
             ex.pop("nobody_answered_held", None)  # a keep ends any retry
-        await self._log(now, *answer_log(a, q.kind, self.settings["off_wait_min"]))
+        await self._log(now, *answer_log(a, q.kind, self.settings["off_wait_min"], q.reason))
 
     async def _close(self, a: CloseQuestion, q: Question, failed_on: bool | None) -> None:
         ex = self.store.extra

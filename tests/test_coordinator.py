@@ -1150,7 +1150,7 @@ async def test_keep_stops_a_failing_no_cut_off(hass, hass_storage, at_t0, notify
 async def test_keep_stops_a_failing_after_restore_off(hass, hass_storage, at_t0, notify):
     freezer = at_t0
     w = Window(T0 + timedelta(minutes=30), T0 + timedelta(hours=3), frozenset({"2.1"}))
-    storage(hass_storage, {**ADDRESS, "ac_off_after_outage": True})
+    storage(hass_storage, {**ADDRESS})
     sw = Switches(hass)
     house(hass)
     entry, c = await start(hass, freezer, fetched([w]))
@@ -1373,10 +1373,40 @@ async def test_the_ac_timeout_warning_follows_what_the_output_draws(hass, hass_s
     assert c.ac_idle_since is None and "ac_timeout_on" not in keys()
 
 
-async def test_the_ac_off_after_an_outage_switch_saves(hass, hass_storage, at_t0):
+async def test_when_the_power_comes_back_settings_save(hass, hass_storage, at_t0):
     freezer = at_t0
     storage(hass_storage, {})
     entry, c = await start(hass, freezer, fetched([]))
-    assert await c.save_settings({"ac_off_after_outage": False}) == {}
-    assert c.settings["ac_off_after_outage"] is False
-    assert await c.save_settings({"ac_off_after_outage": "yes"}) == {"ac_off_after_outage": "invalid:ac_off_after_outage"}
+    assert await c.save_settings({"back_ask": True, "back_answer_min": 12, "back_answer": "keep"}) == {}
+    assert (c.flow.settings.back_ask, c.flow.settings.back_answer_min, c.flow.settings.back_default) == (True, 12, "keep")
+    assert await c.save_settings({"back_ask": "yes"}) == {"back_ask": "invalid:back_ask"}
+    assert await c.save_settings({"back_answer_min": 0}) == {"back_answer_min": "invalid:back_answer_min"}
+    assert await c.save_settings({"back_answer": "maybe"}) == {"back_answer": "invalid:back_answer"}
+    assert await c.save_settings({"ac_off_after_outage": False}) == {"ac_off_after_outage": "invalid:ac_off_after_outage"}
+
+
+async def test_power_back_asks_and_turns_ac_off_on_the_answer(hass, hass_storage, at_t0, notify):
+    freezer = at_t0
+    w = Window(T0 + timedelta(minutes=30), T0 + timedelta(hours=3), frozenset({"2.1"}))
+    storage(hass_storage, {**ADDRESS, "back_ask": True})
+    sw = Switches(hass)
+    house(hass)
+    entry, c = await start(hass, freezer, fetched([w]))
+    await advance(hass, freezer, 150)
+    await advance(hass, freezer, 18 * 60)  # AC on for the window
+    hass.states.async_set(GRID, "unavailable")
+    await advance(hass, freezer, 45)
+    assert await c.answer(c.data["question"]["id"], "keep", "Alex’s iPhone")
+    c.keeper.apply(fetched([]), dt_util.utcnow(), True)  # no more cuts today
+    hass.states.async_set(GRID, "on")
+    await advance(hass, freezer, 6 * 60)
+    q = c.data["question"]
+    assert q["reason"] == "back" and q["title"] == "The power is back"
+    assert q["message"].startswith("Turn the battery’s AC off? AC turns off in 5 min")
+    row = c.data["log"][-1]
+    assert (row["text"], row["why"]) == ("Asked whether to turn AC off", "The power is back and the grid is steady")
+    assert hass.states.get(AC).state == "on"
+    assert await c.answer(q["id"], "off", "Alex’s iPhone")
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert hass.states.get(AC).state == "off"
+    assert c.data["question"] is None

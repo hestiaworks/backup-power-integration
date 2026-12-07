@@ -20,7 +20,7 @@ with the situation now, the history and the settings.
   it in Settings), the battery's AC output is switched on, so the reserve line
   is live when the grid goes. It checks that the switch really changed and tries
   again if it did not.
-- **Two questions.** The integration can ask you, on your phones, in Home
+- **Three questions.** The integration can ask you, on your phones, in Home
   Assistant and on NSPanel panels:
   - *Keep AC on?* when the power goes out while AC is on. You have 5 minutes.
     With no answer AC is turned off, and Home Assistant, which runs on the
@@ -28,13 +28,17 @@ with the situation now, the history and the settings.
   - *Turn AC off?* when a planned window passed without the grid going away (the
     outage was cancelled or shifted). You have 10 minutes after waiting 30
     minutes. With no answer, AC is turned off.
+  - *Turn AC off?* when the power is back, if you switch that question on (see
+    After the outage).
   The defaults, the waiting times and which places ask are all settings. If Home
   Assistant restarts while a question is open, it picks up where it was: a
   question whose time ran out meanwhile gets its default, the others carry on.
 - **After the outage.** Once the grid has been steady for 5 minutes, AC that the
-  integration turned on for the outage is turned off again, unless another planned
-  window is about to start. AC you turned on yourself is left alone. It is a switch
-  under Settings › When the power comes back, on by default.
+  integration turned on for the outage can be turned off again (never with another
+  planned window due within the hour; AC you turned on yourself is left alone).
+  Under Settings › When the power comes back, as for when it goes: ask or not, how
+  long to wait, and what happens if nobody answers. By default nobody is asked and
+  AC is turned off.
 - **Charging.** The charger outlet is switched on when the battery drops below a
   start level (88 % by default) and off at a stop level (95 %), and it tops the
   battery up for the two hours before a planned window.

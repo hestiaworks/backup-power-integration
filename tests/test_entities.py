@@ -43,7 +43,7 @@ async def test_entities_created_with_unique_ids(hass, hass_storage, at_t0, notif
     assert hass.states.get("sensor.backup_power_battery_runtime").state == "unknown"
     assert hass.states.get("binary_sensor.backup_power_outage").attributes.get("device_class") is None
     state = hass.states.get("sensor.backup_power_state")
-    assert state.attributes["device_class"] == "enum" and len(state.attributes["options"]) == 7
+    assert state.attributes["device_class"] == "enum" and len(state.attributes["options"]) == 8
     assert "question_id" not in state.attributes
     assert hass.states.get("sensor.backup_power_hours_off_this_month").attributes["unit_of_measurement"] == "h"
     for key in ("outages_today", "outages_this_month", "hours_off_this_month"):
