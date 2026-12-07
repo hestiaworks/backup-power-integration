@@ -133,6 +133,8 @@ section{min-width:0}
 .sw.box{height:10px;width:10px}
 .sw.dash{background:none;border-top:2px dashed var(--muted);height:0}
 .form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;padding:20px}
+.row.mdev{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) auto minmax(0,150px) 64px auto;gap:10px;align-items:center}
+@container page (max-width:760px){.row.mdev{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.row.mdev > .small{text-align:right}}
 .field{display:flex;flex-direction:column;gap:6px;min-width:0}
 .field .fl{font:600 12px/1 Barlow;color:var(--muted)}
 .field .hint{font:400 12px/1.5 Barlow;color:var(--muted)}
@@ -2260,6 +2262,8 @@ class BackupPowerPage extends HTMLElement {
     else if (act === "pk-open") { this._s.pkq = ""; this._set({ pk: this._s.pk === v ? null : v }); }
     else if (act === "pk-pick" && d) { const i = v.indexOf("|"); d[v.slice(0, i)] = v.slice(i + 1); if (this._fieldErr?.field === v.slice(0, i)) this._fieldErr = null; this._set({ pk: null, pkq: "" }); }
     else if (act === "pk-clear" && d) { d[v] = null; this._set({ pk: null }); }
+    else if (act === "manual-add" && d) { d.manual_devices = [...(d.manual_devices || []), { id: `m${Date.now().toString(36)}`, name: "", area: null, value: 0, unit: "w" }]; this._render(); }
+    else if (act === "manual-rm" && d) { d.manual_devices = (d.manual_devices || []).filter((_m, i) => i !== Number(v)); if (this._fieldErr?.field === "manual_devices") this._fieldErr = null; this._render(); }
     else if (act === "dev-info") this._set({ openInfo: this._s.openInfo === v ? null : v });
     else if (act === "dev-details") {
       const det = !this._detailsOpen();
@@ -2311,6 +2315,18 @@ class BackupPowerPage extends HTMLElement {
     if (!this._draft || !el.dataset.field) return;
     const key = el.dataset.field;
     if (el.type === "checkbox") return; // a click
+    if (key.startsWith("manual:")) {
+      // A hand-added device's field: manual:<index>:<name|area|value|unit>.
+      const [, idx, f] = key.split(":"), list = (this._draft.manual_devices || []).map((m) => ({ ...m })), m = list[Number(idx)];
+      if (!m) return;
+      if (f === "value") { const n = Number(el.value); if (el.value.trim() === "" || !Number.isFinite(n)) return; m.value = n; }
+      else if (f === "area") m.area = el.value.trim() || null;
+      else m[f] = f === "name" ? el.value : el.value.trim();
+      this._draft.manual_devices = list;
+      if (this._fieldErr?.field === "manual_devices") this._fieldErr = null;
+      if (e.type === "change" || f === "unit") this._render(); else this._refreshSaveBar();
+      return;
+    }
     if (key.startsWith("typical_w:")) {
       // What's drawing: one device's typical draw, kept in the typical_w setting; empty = not set.
       const id = key.slice("typical_w:".length), n = Number(el.value), next = { ...(this._draft.typical_w || {}) };
@@ -2411,6 +2427,9 @@ class BackupPowerPage extends HTMLElement {
     const d = this._draft;
     if (d && Number(d.charge_start_below) >= Number(d.charge_stop_at)) {
       return { field: "charge_stop_at", msg: "Stop charging at must be above Start charging below" };
+    }
+    if (d && (d.manual_devices || []).some((m) => !String(m.name || "").trim())) {
+      return { field: "manual_devices", msg: "Name each device on plain sockets, or remove it" };
     }
     return null;
   }
@@ -2795,8 +2814,9 @@ class BackupPowerPage extends HTMLElement {
     const how = (r) => r.kind === "measured" ? ["measured", ""] : r.kind === "learned"
       ? [r.state === "on" ? "learned in an outage" : `≈${r.learned_w} W when on · learned in ${plural(r.outages || 1, "outage", "outages")}`, ""]
       : r.kind === "typical" ? ["typical, from Settings", ""]
-        : ["not learned yet · a typical draw can be set in Settings", " unk"];
-    const now = (r) => r.state === "unknown" ? "—" : r.w != null ? `${r.kind === "learned" || r.kind === "typical" ? "≈" : ""}${r.w} W` : r.state;
+        : r.kind === "manual" ? ["your estimate, added in Settings", ""]
+          : ["not learned yet · a typical draw can be set in Settings", " unk"];
+    const now = (r) => r.state === "unknown" ? "—" : r.w != null ? `${["learned", "typical", "manual"].includes(r.kind) ? "≈" : ""}${r.w} W` : r.state;
     const body = rows.map((r) => { const [h, u] = how(r); return `<div class="dw-row idle"><div class="nm">${esc(r.name)}</div><div class="area small">${esc(r.area || "—")}</div><div class="w">${esc(now(r))}</div><div class="how${u}">${esc(h)}</div><div class="area-m${u}">${esc([r.area, h].filter(Boolean).join(" · "))}</div></div>`; }).join("");
     const when = t.learned_at ? ` <span class="est">— worked out in the outages, last on ${this._dm(T(t.learned_at))} at ${this._hm(T(t.learned_at))}</span>` : "";
     return `<section>${intro}</section><section><div class="sl">On the battery line${when}</div><div class="band">
@@ -2809,12 +2829,12 @@ class BackupPowerPage extends HTMLElement {
     const pct = (w) => total > 0 ? Math.max(w > 0 ? 1 : 0, Math.min(100, Math.round(w / total * 100))) : 0;
     const known = Math.min(t.known_w, total), other = t.other_w ?? 0;
     const kindText = (r) => r.kind === "measured" ? "measured" : r.kind === "learned" ? "learned in an outage"
-      : r.kind === "typical" ? "typical, from Settings" : "on · draw not known yet";
+      : r.kind === "typical" ? "typical, from Settings" : r.kind === "manual" ? "your estimate" : "on · draw not known yet";
     const row = (r) => {
-      const w = r.w == null ? "?" : `${r.kind === "learned" || r.kind === "typical" ? "≈" : ""}${r.w} W`;
+      const w = r.w == null ? "?" : `${["learned", "typical", "manual"].includes(r.kind) ? "≈" : ""}${r.w} W`;
       const unk = r.kind === "unknown" ? " unk" : "";
       return `<div class="dw-row"><div class="nm">${esc(r.name)}</div><div class="area small">${esc(r.area || "—")}</div>
-        <div class="dw-bar"><i class="${r.kind === "learned" || r.kind === "typical" ? "lr" : ""}" style="width:${r.w == null ? 0 : pct(r.w)}%"></i></div>
+        <div class="dw-bar"><i class="${["learned", "typical", "manual"].includes(r.kind) ? "lr" : ""}" style="width:${r.w == null ? 0 : pct(r.w)}%"></i></div>
         <div class="w">${w}</div><div class="how${unk}">${kindText(r)}</div>
         <div class="area-m${unk}">${esc([r.area, kindText(r)].filter(Boolean).join(" · "))}</div></div>`;
     };
@@ -2823,6 +2843,7 @@ class BackupPowerPage extends HTMLElement {
     const foot = all ? `All devices that are on · under ${lim} W included`
       : n ? `Showing ${lim} W and above · ${n} more under ${lim} W (${t.small_w} W together) · the limit is in Settings` : `Showing ${lim} W and above · the limit is in Settings`;
     const toggle = n ? `<button class="btn sm" data-act="draw-all">${all ? `Show ${lim} W and above` : "Show all"}</button>` : "";
+    const over = t.over ? `<div class="dw-foot"><div class="grow">The known draws add up to more than the battery gives: some estimates in Settings look too high.</div></div>` : "";
     const early = t.settled ? "" : `<div class="dw-foot"><div class="grow">Working out which devices are on the battery: the list fills in about 3 min into the outage.</div></div>`;
     const why = "Regular outlets, chargers, a light without a smart switch…";
     return `<div class="band">
@@ -2833,7 +2854,7 @@ class BackupPowerPage extends HTMLElement {
       <div class="dw-row oth"><div class="nm">Not accounted for<div class="sub">${why}</div></div><div class="area small">—</div>
         <div class="dw-bar"><i class="dw-u" style="width:${pct(other)}%"></i></div><div class="w">~${other} W</div><div class="how">battery total minus the rest</div>
         <div class="area-m">${why}</div></div>
-      ${rows.map(row).join("")}${early}
+      ${rows.map(row).join("")}${over}${early}
       <div class="dw-foot"><div class="grow">${esc(foot)}</div>${toggle}</div></div>`;
   }
 
@@ -3336,6 +3357,23 @@ class BackupPowerPage extends HTMLElement {
 
   // ---- Settings -------------------------------------------------------
 
+  /** What's drawing settings: devices on plain sockets of the battery line, added by hand. */
+  _manualRows(d) {
+    const list = d.manual_devices || [];
+    const UNITS = [["w", "W"], ["kwh_month", "kWh a month"], ["kwh_year", "kWh a year"]];
+    const MAX = { w: 3000, kwh_month: 2200, kwh_year: 26000 };
+    const avg = (m) => { const v = Number(m.value) || 0; return Math.round(m.unit === "kwh_month" ? v * 1000 / 730 : m.unit === "kwh_year" ? v * 1000 / 8760 : v); };
+    const head = `<div class="row tall"><div class="grow"><div>Devices on plain sockets</div><div class="sub">On the battery line but on no smart device: a fridge, routers, a camera. Each counts as always on, at its average draw, and comes out of “Not accounted for”. Give watts, or the energy from its label (a fridge’s energy sticker says kWh a year). Battery sensors take nothing from it; leave them out.</div></div></div>`;
+    const rows = list.map((m, i) => `<div class="row tall mdev">
+      <input class="inp" data-field="manual:${i}:name" value="${esc(m.name)}" placeholder="Name" aria-label="Device name">
+      <input class="inp" data-field="manual:${i}:area" value="${esc(m.area || "")}" placeholder="Room (optional)" aria-label="${esc(m.name || "Device")}, room">
+      ${this._num(`manual:${i}:value`, m.value, { step: 1, min: 0, max: MAX[m.unit] || 3000, unit: "", aria: `${m.name || "Device"}, ${m.unit === "w" ? "watts" : "energy"}` })}
+      <select class="inp" data-field="manual:${i}:unit" aria-label="${esc(m.name || "Device")}, unit">${UNITS.map(([k, l]) => `<option value="${k}"${m.unit === k ? " selected" : ""}>${l}</option>`).join("")}</select>
+      <span class="small">${m.unit === "w" ? "" : `≈${avg(m)} W`}</span>
+      <button type="button" class="btn sm quiet" data-act="manual-rm" data-v="${i}" aria-label="Remove ${esc(m.name || "this device")}">Remove</button></div>`).join("");
+    return `${head}${rows}<div class="row">${ferrHtml(this._fieldErrFor("manual_devices"))}<span class="grow"></span><button type="button" class="btn sm" data-act="manual-add">Add a device</button></div>`;
+  }
+
   /** What's drawing settings: a typical draw for each device on the battery line with no meter. */
   _typicalRows(d) {
     const list = this._data?.drawing?.unmetered || [];
@@ -3458,7 +3496,7 @@ class BackupPowerPage extends HTMLElement {
       this._field("Wait for an answer", this._num("off_answer_min", d.off_answer_min, { min: 1, max: 240, unit: "min", aria: "Wait for an answer, outage didn’t come" }))}${
       this._field("If nobody answers", this._seg("off_answer", d.off_answer, "If nobody answers, outage didn’t come"))}</div></div></section>`);
     sec.push(`<section><div class="sl">What’s drawing <span class="est">— the tab’s table while the battery carries the house</span></div><div class="band">
-      <div class="form">${this._field("Show devices that draw at least", this._num("drawing_min_w", d.drawing_min_w, { step: 5, min: 0, max: 500, unit: "W", aria: "Show devices that draw at least, watts" }), "Smaller ones fold into one line under the table, with Show all. “Not accounted for” always shows.")}</div>${this._typicalRows(d)}</div></section>`);
+      <div class="form">${this._field("Show devices that draw at least", this._num("drawing_min_w", d.drawing_min_w, { step: 5, min: 0, max: 500, unit: "W", aria: "Show devices that draw at least, watts" }), "Smaller ones fold into one line under the table, with Show all. “Not accounted for” always shows.")}</div>${this._typicalRows(d)}${this._manualRows(d)}</div></section>`);
     // Who is asked
     const phones = [...(this._settings?.phones || []), ...(d.phones || [])].filter((x, i, a) => a.indexOf(x) === i);
     const have = new Set(d.phones || []);

@@ -29,6 +29,30 @@ def _number(v: Any, lo: float, hi: float) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and lo <= v <= hi
 
 
+_MANUAL_KEYS = {"id", "name", "area", "value", "unit"}
+_MANUAL_MAX = {"w": 3000, "kwh_month": 2200, "kwh_year": 26000}  # each about 3 kW on average
+
+
+def _manual_ok(v: Any) -> bool:
+    """What's drawing: devices on plain sockets of the battery line, added by hand."""
+    if not isinstance(v, list) or len(v) > 50:
+        return False
+    ids = set()
+    for m in v:
+        if not isinstance(m, dict) or set(m) != _MANUAL_KEYS:
+            return False
+        if not (isinstance(m["id"], str) and 0 < len(m["id"]) <= 40 and m["id"] not in ids):
+            return False
+        ids.add(m["id"])
+        if not (isinstance(m["name"], str) and 0 < len(m["name"].strip()) <= 60):
+            return False
+        if not (m["area"] is None or (isinstance(m["area"], str) and len(m["area"]) <= 60)):
+            return False
+        if m["unit"] not in _MANUAL_MAX or not _number(m["value"], 0, _MANUAL_MAX[m["unit"]]):
+            return False
+    return True
+
+
 def validate_settings(hass: HomeAssistant, s: dict[str, Any], changed) -> dict[str, str]:
     known = default_settings()
     reg = er.async_get(hass)
@@ -50,6 +74,9 @@ def validate_settings(hass: HomeAssistant, s: dict[str, Any], changed) -> dict[s
                 bad(key)
         elif key in _BOOLS:
             if not isinstance(v, bool):
+                bad(key)
+        elif key == "manual_devices":
+            if not _manual_ok(v):
                 bad(key)
         elif key == "typical_w":
             # What's drawing: device registry id → the typical W of a device with no meter.

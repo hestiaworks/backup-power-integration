@@ -255,3 +255,56 @@ async def test_typical_draws_are_a_setting_checked_before_saving(hass, hass_stor
     assert c.settings["typical_w"] == {"pod": 3, "tv": 60.5}
     for bad in ({"pod": -1}, {"pod": 3001}, {"pod": "3"}, {"pod": True}, ["pod"], {"": 3}):
         assert await c.save_settings({"typical_w": bad}) == {"typical_w": "invalid:typical_w"}, bad
+
+
+# 0.4.9: devices on plain sockets of the battery line, added by hand (a fridge, routers, a camera).
+
+def test_a_manual_device_s_average_draw_from_watts_or_energy():
+    from custom_components.backup_power.drawing import manual_watts
+
+    assert manual_watts({"value": 15, "unit": "w"}) == 15
+    assert manual_watts({"value": 7.3, "unit": "kwh_month"}) == 10.0  # 7.3 kWh over 730 h
+    assert manual_watts({"value": 250, "unit": "kwh_year"}) == 28.5  # 250 kWh over 8760 h
+
+
+MANUAL = [{"id": "m1", "name": "Fridge", "area": "Kitchen", "value": 250, "unit": "kwh_year"},
+          {"id": "m2", "name": "Routers", "area": None, "value": 15, "unit": "w"}]
+
+
+def test_manual_devices_come_out_of_not_accounted_for():
+    k = Knowledge({"reserve": {"plug": "x"}})
+    t = k.table(at(300), T0, [dev("plug", 40)], 200, 20, {}, MANUAL)
+    rows = {r["name"]: r for r in t["rows"] + t["small"]}
+    assert (rows["Fridge"]["w"], rows["Fridge"]["kind"], rows["Fridge"]["area"]) == (29, "manual", "Kitchen")
+    assert (rows["Routers"]["w"], rows["Routers"]["kind"]) == (15, "manual")
+    assert t["known_w"] == 84 and t["other_w"] == 116
+
+
+def test_manual_devices_never_push_not_accounted_for_below_zero():
+    k = Knowledge({})
+    t = k.table(at(300), T0, [], 30, 20, {}, MANUAL)
+    assert t["other_w"] == 0 and t["known_w"] == 44 and t["over"] is True
+
+
+def test_idle_lists_manual_devices_as_on():
+    from custom_components.backup_power.drawing import idle
+
+    got = idle(Knowledge({}), [], {}, MANUAL)
+    rows = {r["name"]: r for r in got["rows"]}
+    assert (rows["Fridge"]["state"], rows["Fridge"]["w"], rows["Fridge"]["kind"]) == ("on", 29, "manual")
+    assert got["on_w"] == 44
+
+
+async def test_manual_devices_are_a_setting_checked_before_saving(hass, hass_storage, at_t0, notify):
+    from .test_coordinator import house, start, storage
+
+    storage(hass_storage, {})
+    house(hass, ac="on")
+    _, c = await start(hass, at_t0)
+    assert c.settings["manual_devices"] == []
+    assert await c.save_settings({"manual_devices": MANUAL}) == {}
+    assert c.settings["manual_devices"] == MANUAL
+    good = MANUAL[0]
+    for bad in ([{**good, "name": ""}], [{**good, "value": -1}], [{**good, "unit": "kw"}], [{**good, "value": True}],
+                [good, {**MANUAL[1], "id": "m1"}], [{**good, "extra": 1}], [{**good, "area": 5}], "Fridge", [good] * 0 + [{}]):
+        assert await c.save_settings({"manual_devices": bad}) == {"manual_devices": "invalid:manual_devices"}, bad

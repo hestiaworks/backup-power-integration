@@ -82,3 +82,12 @@ def test_the_next_check_and_a_grid_still_being_read_after_a_restart():
     for here in ("sch.next_at", "Checking", "Home Assistant started at", "Planned · checking the grid"):
         assert here in js, here
     assert "next check ${this._hm(fetched + (s.refresh_min ?? 30) * 60)}" not in js
+
+
+def test_devices_added_by_hand_show_on_the_tab_and_are_edited_in_settings():
+    """0.4.9: devices on plain sockets of the battery line, with a W or a monthly or yearly energy."""
+    from pathlib import Path
+    js = (Path(__file__).parent.parent / "custom_components/backup_power/frontend/backup-power-page.js").read_text()
+    for here in ('r.kind === "manual"', "your estimate", "Devices on plain sockets", 'data-act="manual-add"',
+                 'data-act="manual-rm"', 'key.startsWith("manual:")', "kwh_year", "Name each device", "t.over"):
+        assert here in js, here

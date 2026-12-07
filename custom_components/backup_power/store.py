@@ -47,6 +47,7 @@ def default_settings() -> dict[str, Any]:
     settings.update(
         phones=[], ask_ha=True, ask_panels=True, panels="all", phone_alert="time_sensitive", capacity_wh=None,
         typical_w={},  # a fresh dict each time, never const's
+        manual_devices=[],  # What's drawing: devices on plain sockets, added by hand
     )
     return settings
 

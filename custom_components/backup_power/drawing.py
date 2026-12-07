@@ -10,7 +10,8 @@ TV, an LED strip) shows the typical draw the owner typed for it, else "?", until
 on or off during an outage while the rest stayed put: the jump in the battery's output is its
 draw, averaged over the last few, and that wins over the typed one. Whatever the battery gives
 beyond the known draws is "not accounted for": ordinary sockets, chargers, a lamp on no smart
-switch.
+switch. Devices on those the owner can add by hand (a fridge, routers, a camera), each with an
+average draw in W or a monthly or yearly energy; they count as always on.
 
 `Knowledge` is pure; `gather()` reads Home Assistant's registries.
 """
@@ -42,6 +43,24 @@ class Dev:
     metered: bool  # has its own power sensor
     w: float | None  # measured W, when metered and reporting
     on: bool  # any of its switches, lights, players is on
+
+
+_HOURS = {"w": None, "kwh_month": 730.0, "kwh_year": 8760.0}  # an energy over this many hours is a W
+
+
+def _manual_exact(m: dict) -> float:
+    hours = _HOURS[m["unit"]]
+    return float(m["value"]) if hours is None else float(m["value"]) * 1000 / hours
+
+
+def manual_watts(m: dict) -> float:
+    """A hand-added device's average draw: W as given, or its energy spread over its month or year."""
+    return round(_manual_exact(m), 1)
+
+
+def _manual_rows(manual: list[dict] | None) -> list[dict]:
+    return [{"id": f"manual:{m['id']}", "name": m["name"], "area": m.get("area"), "w": int(_manual_exact(m) + 0.5),
+             "kind": "manual", "outages": None} for m in manual or []]
 
 
 def _iso(t: datetime) -> str:
@@ -108,7 +127,7 @@ class Knowledge:
         self._pending = keep
 
     def table(self, now: datetime, since: datetime, devs: list[Dev], out_w: float | None, min_w: float,
-              typical: dict[str, float] | None = None) -> dict:
+              typical: dict[str, float] | None = None, manual: list[dict] | None = None) -> dict:
         """What the Now page shows."""
         typical = typical or {}
         settled = now - since >= SETTLE
@@ -130,6 +149,7 @@ class Knowledge:
                 continue
             rows.append({"id": d.id, "name": d.name, "area": d.area, "w": w, "kind": kind,
                          "outages": (self.learned.get(d.id) or {}).get("n")})
+        rows += _manual_rows(manual)
         rows.sort(key=lambda r: (r["w"] is None, -(r["w"] or 0), r["name"].lower()))
         big = [r for r in rows if r["w"] is None or r["w"] >= min_w]
         small = [r for r in rows if r not in big]
@@ -139,7 +159,7 @@ class Knowledge:
             "mode": "outage", "total_w": total, "known_w": known,
             "other_w": None if total is None else max(0, total - known),
             "min_w": min_w, "rows": big, "small": small, "small_w": sum(r["w"] for r in small),
-            "settled": settled,
+            "settled": settled, "over": total is not None and known > total,
         }
 
 
@@ -154,7 +174,7 @@ def unmetered(k: Knowledge, devs: list[Dev]) -> list[dict]:
     return sorted(out, key=lambda r: r["name"].lower())
 
 
-def idle(k: Knowledge, devs: list[Dev], typical: dict[str, float] | None = None) -> dict:
+def idle(k: Knowledge, devs: list[Dev], typical: dict[str, float] | None = None, manual: list[dict] | None = None) -> dict:
     """With the grid on: the devices known to be on the battery line, and what they draw now."""
     typical = typical or {}
     rows = []
@@ -173,6 +193,7 @@ def idle(k: Knowledge, devs: list[Dev], typical: dict[str, float] | None = None)
             kind = "learned" if got else "typical" if d.id in typical else "unknown"
         rows.append({"id": d.id, "name": d.name, "area": d.area, "state": state, "w": w, "kind": kind,
                      "learned_w": learned, "outages": (got or {}).get("n")})
+    rows += [{**r, "state": "on", "learned_w": None} for r in _manual_rows(manual)]
     rows.sort(key=lambda r: (-(r["w"] or 0), r["name"].lower()))
     last = max(k.reserve.values(), default=None)
     return {"mode": "idle", "rows": rows, "on_w": sum(r["w"] or 0 for r in rows), "learned_at": last,
