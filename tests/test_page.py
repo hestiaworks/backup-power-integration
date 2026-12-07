@@ -91,3 +91,13 @@ def test_devices_added_by_hand_show_on_the_tab_and_are_edited_in_settings():
     for here in ('r.kind === "manual"', "your estimate", "Devices on plain sockets", 'data-act="manual-add"',
                  'data-act="manual-rm"', 'key.startsWith("manual:")', "kwh_year", "Name each device", "t.over"):
         assert here in js, here
+
+
+def test_settings_has_the_ac_off_after_an_outage_switch():
+    """0.4.10: the rule existed since 0.1.0 with no switch; it gets one under When the power comes back."""
+    from pathlib import Path
+    js = (Path(__file__).parent.parent / "custom_components/backup_power/frontend/backup-power-page.js").read_text()
+    for here in ("When the power comes back", 'this._tog("ac_off_after_outage"', 'ac_off_after_outage: "Turn AC off once the grid is steady"',
+                 "s.ac_off_after_outage !== false"):
+        assert here in js, here
+    assert "ac_off_after_restore" not in js

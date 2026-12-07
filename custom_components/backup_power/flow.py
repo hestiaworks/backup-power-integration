@@ -12,7 +12,7 @@ from enum import StrEnum
 from typing import Literal, Union
 
 from .const import (
-    DEFAULT_AC_OFF_AFTER_RESTORE,
+    DEFAULT_AC_OFF_AFTER_OUTAGE,
     DEFAULT_ASK_KEEP,
     DEFAULT_DOUBT_MIN,
     DEFAULT_KEEP_ANSWER,
@@ -60,7 +60,7 @@ class FlowSettings:
     off_answer_min: int = DEFAULT_OFF_ANSWER_MIN
     off_default: Answer = DEFAULT_OFF_ANSWER
     steady_min: int = DEFAULT_STEADY_GRID_MIN
-    ac_off_after_restore: bool = DEFAULT_AC_OFF_AFTER_RESTORE
+    ac_off_after_restore: bool = DEFAULT_AC_OFF_AFTER_OUTAGE
     ask_keep: bool = DEFAULT_ASK_KEEP  # off: keep_default applies when the power goes, nobody is asked
     doubt_min: int = DEFAULT_DOUBT_MIN  # AC reading off by itself is trusted after this (no cloud recheck)
     timer_reset: bool = DEFAULT_TIMER_RESET  # switch AC off and on while waiting, so its own timer never ends it

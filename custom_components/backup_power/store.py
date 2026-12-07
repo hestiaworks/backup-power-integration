@@ -92,6 +92,8 @@ class BackupPowerStore:
         saved.pop("critical_keep", None)
         # 0.3.0's "show on Now" switch; What's drawing is a tab of its own since 0.4.0.
         saved.pop("drawing_show", None)
+        # Never on the page before 0.4.10, so a stored value was never chosen: the new key's default applies.
+        saved.pop("ac_off_after_restore", None)
         self.settings = {**default_settings(), **saved}
         self.flow = data.get("flow")
         self.charging = data.get("charging")

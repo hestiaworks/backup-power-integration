@@ -21,7 +21,7 @@ _RANGES: dict[str, tuple[float, float]] = {
     "near_removed_every_min": (1, 60), "doubt_min": (1, 60), "timer_reset_min": (5, 720),
     "drawing_min_w": (0, 500), "quick_every_s": (10, 300), "quick_draw_w": (10, 500), "command_verify_s": (1, 60), "command_tries": (1, 5),  # at most ~10 min under the pass lock
 }
-_BOOLS = ("use_schedule", "ac_off_after_restore", "ask_ha", "ask_panels", "ask_keep", "manage_charging", "quick_check", "quick_on_draw",
+_BOOLS = ("use_schedule", "ac_off_after_outage", "ask_ha", "ask_panels", "ask_keep", "manage_charging", "quick_check", "quick_on_draw",
           "near_checks", "cloud_recheck", "timer_reset")
 
 

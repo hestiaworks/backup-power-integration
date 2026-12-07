@@ -189,3 +189,22 @@ async def test_the_old_show_on_now_switch_is_dropped(hass, hass_storage):
     assert "drawing_show" not in store.settings and store.settings["drawing_min_w"] == 40
     assert store.settings["quick_check"] is True and store.settings["quick_every_s"] == 30
     assert store.settings["quick_on_draw"] is True and store.settings["quick_draw_w"] == 30
+
+
+async def test_ac_off_after_an_outage_is_on_and_the_old_unset_value_is_dropped(hass, hass_storage):
+    # 0.4.10: the switch reaches Settings, on by default. The old key was never on the page,
+    # so a stored False was never the owner's choice: it gives way to the new default.
+    store = BackupPowerStore(hass)
+    await store.async_load()
+    assert store.settings["ac_off_after_outage"] is True
+    hass_storage["backup_power"] = {
+        "version": 1, "key": "backup_power", "data": {"settings": {"ac_off_after_restore": False}},
+    }
+    store = BackupPowerStore(hass)
+    await store.async_load()
+    assert "ac_off_after_restore" not in store.settings
+    assert store.settings["ac_off_after_outage"] is True
+    hass_storage["backup_power"]["data"]["settings"] = {"ac_off_after_outage": False}
+    store = BackupPowerStore(hass)
+    await store.async_load()
+    assert store.settings["ac_off_after_outage"] is False

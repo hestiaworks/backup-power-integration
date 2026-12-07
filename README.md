@@ -31,6 +31,10 @@ with the situation now, the history and the settings.
   The defaults, the waiting times and which places ask are all settings. If Home
   Assistant restarts while a question is open, it picks up where it was: a
   question whose time ran out meanwhile gets its default, the others carry on.
+- **After the outage.** Once the grid has been steady for 5 minutes, AC that the
+  integration turned on for the outage is turned off again, unless another planned
+  window is about to start. AC you turned on yourself is left alone. It is a switch
+  under Settings › When the power comes back, on by default.
 - **Charging.** The charger outlet is switched on when the battery drops below a
   start level (88 % by default) and off at a stop level (95 %), and it tops the
   battery up for the two hours before a planned window.

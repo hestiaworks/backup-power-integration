@@ -1150,7 +1150,7 @@ async def test_keep_stops_a_failing_no_cut_off(hass, hass_storage, at_t0, notify
 async def test_keep_stops_a_failing_after_restore_off(hass, hass_storage, at_t0, notify):
     freezer = at_t0
     w = Window(T0 + timedelta(minutes=30), T0 + timedelta(hours=3), frozenset({"2.1"}))
-    storage(hass_storage, {**ADDRESS, "ac_off_after_restore": True})
+    storage(hass_storage, {**ADDRESS, "ac_off_after_outage": True})
     sw = Switches(hass)
     house(hass)
     entry, c = await start(hass, freezer, fetched([w]))
@@ -1371,3 +1371,12 @@ async def test_the_ac_timeout_warning_follows_what_the_output_draws(hass, hass_s
     hass.states.async_set("sensor.battery_out", "150", {"unit_of_measurement": "W"})
     await advance(hass, freezer, 30)
     assert c.ac_idle_since is None and "ac_timeout_on" not in keys()
+
+
+async def test_the_ac_off_after_an_outage_switch_saves(hass, hass_storage, at_t0):
+    freezer = at_t0
+    storage(hass_storage, {})
+    entry, c = await start(hass, freezer, fetched([]))
+    assert await c.save_settings({"ac_off_after_outage": False}) == {}
+    assert c.settings["ac_off_after_outage"] is False
+    assert await c.save_settings({"ac_off_after_outage": "yes"}) == {"ac_off_after_outage": "invalid:ac_off_after_outage"}

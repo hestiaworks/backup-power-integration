@@ -1,7 +1,7 @@
 """Names and defaults for Backup power."""
 
 DOMAIN = "backup_power"
-VERSION = "0.4.9"
+VERSION = "0.4.10"
 
 # The sidebar page.
 PAGE_COMPONENT = "backup-power-page"
@@ -42,7 +42,7 @@ DEFAULT_STARTUP_GRACE_MIN = 2
 DEFAULT_CHARGE_START_BELOW = 88  # percent
 DEFAULT_CHARGE_STOP_AT = 95  # percent
 DEFAULT_TOPUP_HOURS = 2  # top up from this long before a planned outage
-DEFAULT_AC_OFF_AFTER_RESTORE = False
+DEFAULT_AC_OFF_AFTER_OUTAGE = True  # on Settings since 0.4.10; only AC the module turned on
 DEFAULT_MANAGE_CHARGING = True  # off: the charger outlet is never switched by the module
 
 DEFAULT_BATTERY_HOT_C = 45

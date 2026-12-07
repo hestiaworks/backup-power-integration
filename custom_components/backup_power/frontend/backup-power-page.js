@@ -839,7 +839,7 @@ const FIELD_LABELS = {
   keep_answer: "If nobody answers (power out)", off_wait_min: "Ask to turn AC off after", off_answer_min: "Wait for an answer (outage didn’t come)",
   off_answer: "If nobody answers (outage didn’t come)", phones: "Phones", ask_ha: "Home Assistant", ask_panels: "Panels",
   manage_charging: "Charge the battery through the charger outlet", charge_start_below: "Start charging below", charge_stop_at: "Stop charging at",
-  steady_grid_min: "After an outage, wait for a steady grid", topup_hours: "Top up before a planned outage",
+  ac_off_after_outage: "Turn AC off once the grid is steady", steady_grid_min: "After an outage, wait for a steady grid", topup_hours: "Top up before a planned outage",
   near_checks: "Check more often near a planned outage", near_removed_every_min: "Taken off near its start: check every",
   timer_reset: "Restart the battery’s AC timer while waiting", timer_reset_min: "Switch AC off and on again every",
   cloud_recheck: "Ask the battery’s cloud again when in doubt", doubt_min: "Trust AC reading off by itself after",
@@ -2891,7 +2891,7 @@ class BackupPowerPage extends HTMLElement {
     else if (!b.reachable) acNote = "The battery doesn’t answer · see Problems";
     else if (b.ac_on && g.outage) acNote = kept && d.note?.decision === "keep" ? `Kept on by you at ${this._hm(T(kept.at))}` : "The house runs from the battery";
     else if (b.ac_on && w && T(w.start) - lead * 60 - 300 <= now) acNote = `On since ${acOn ? this._hm(T(acOn.at)) : this._hm(T(d.state_since))} · the grid still runs the house`;
-    else if (b.ac_on) acNote = s.ac_off_after_restore ? "Turns off once the grid is steady" : "Left on after the outage, as set";
+    else if (b.ac_on) acNote = s.ac_off_after_outage !== false ? "Turns off once the grid is steady" : "Left on after the outage, as set";
     else if (w && PeriodKit.dayIn(T(w.start), this._tz()) === this._today()) acNote = `Turns on at ${this._hm(T(w.start) - lead * 60)}, ${lead} min before the outage`;
     else if (w) acNote = `Turns on at ${this._hm(T(w.start) - lead * 60)} tomorrow`;
     else if (acOff && /^Grid steady/.test(acOff.why || "")) acNote = `Turned off ${this._hm(T(acOff.at))}, the grid was steady`;
@@ -3491,6 +3491,8 @@ class BackupPowerPage extends HTMLElement {
       <div class="row tall"><div class="grow"><div>Ask whether to keep the battery’s AC on</div><div class="sub">Off: nobody is asked; the answer below applies the moment the power goes.</div></div>${this._tog("ask_keep", d.ask_keep !== false, "Ask whether to keep AC on")}</div>
       <div class="form${d.ask_keep !== false ? "" : " dim"}">${this._field("Wait for an answer", this._num("keep_answer_min", d.keep_answer_min, { min: 1, max: 240, unit: "min", aria: "Wait for an answer, power out" }))}${
         this._field("If nobody answers", this._seg("keep_answer", d.keep_answer, "If nobody answers, power out"))}</div></div></section>`);
+    sec.push(`<section><div class="sl">When the power comes back</div><div class="band">
+      <div class="row tall"><div class="grow"><div>Turn AC off once the grid is steady</div><div class="sub">After ${esc(String(d.steady_grid_min ?? 5))} min of steady grid (set under Charging). Only AC the module turned on for the outage; AC you turned on yourself stays on, and so does AC with another planned outage about to start. Off: AC stays on until you or the battery’s own AC timeout turn it off.</div></div>${this._tog("ac_off_after_outage", d.ac_off_after_outage !== false, "Turn AC off once the grid is steady")}</div></div></section>`);
     sec.push(`<section><div class="sl">When a planned outage doesn’t come</div><div class="band"><div class="form">${
       this._field("Ask to turn AC off after", this._num("off_wait_min", d.off_wait_min, { min: 1, max: 240, unit: "min past the planned start", aria: "Ask after, minutes past the planned start" }), "Home Assistant stays on either way: the grid is still there.")}${
       this._field("Wait for an answer", this._num("off_answer_min", d.off_answer_min, { min: 1, max: 240, unit: "min", aria: "Wait for an answer, outage didn’t come" }))}${

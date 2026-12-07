@@ -757,12 +757,22 @@ def test_failed_off_abandoned_when_owner_switches_ac():
 
 def test_failed_off_not_retried_once_grid_back_and_kept_on_recorded():
     f = failed_off_flow()
+    f.settings.ac_off_after_restore = False
     assert not of(f.step(m(130), present(m(130)), True, 80.0, [W]), AcOff)
     acts = f.step(m(136), present(m(130)), True, 70.0, [W])
     assert not of(acts, AcOff)
     rec = of(acts, RecordOutage)[0]
     assert rec.ac_kept_on is True
     assert not f.retrying
+
+
+def test_failed_off_gives_way_to_the_after_outage_off_by_default():
+    # 0.4.10: on by default. The outage's off stops retrying; once the grid is steady AC goes off.
+    f = failed_off_flow()
+    assert not of(f.step(m(130), present(m(130)), True, 80.0, [W]), AcOff)
+    acts = f.step(m(136), present(m(130)), True, 70.0, [W])
+    assert of(acts, AcOff) == [AcOff("after_restore")]
+    assert of(acts, RecordOutage)[0].ac_kept_on is True
 
 
 def test_failed_off_survives_snapshot():

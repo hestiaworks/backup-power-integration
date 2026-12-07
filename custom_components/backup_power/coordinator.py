@@ -187,7 +187,7 @@ class BackupPowerCoordinator:
             keep_answer_min=s["keep_answer_min"], keep_default=s["keep_answer"],
             no_cut_wait_min=s["off_wait_min"], off_answer_min=s["off_answer_min"],
             off_default=s["off_answer"], steady_min=s["steady_grid_min"],
-            ac_off_after_restore=s["ac_off_after_restore"], ask_keep=s["ask_keep"],
+            ac_off_after_restore=s["ac_off_after_outage"], ask_keep=s["ask_keep"],
             doubt_min=s["doubt_min"], timer_reset=s["timer_reset"], timer_reset_min=s["timer_reset_min"],
         )
 

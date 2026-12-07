@@ -204,7 +204,7 @@
   const settings = {
     refresh_min: 30, near_checks: true, near_removed_every_min: 10, cloud_recheck: true, doubt_min: 10, timer_reset: false, timer_reset_min: 50, stale_hours: 3, lead_min: 10, keep_answer_min: 5, keep_answer: "off", off_wait_min: 30, off_answer_min: 10, off_answer: "off",
     steady_grid_min: 5, loss_debounce_s: 30, grid_voltage_threshold: 100, grid_undetectable_min: 5, startup_grace_min: 2,
-    charge_start_below: 88, charge_stop_at: 95, topup_hours: 2, ac_off_after_restore: false, battery_hot_c: 45, battery_cold_c: 0, battery_health_pct: 80,
+    charge_start_below: 88, charge_stop_at: 95, topup_hours: 2, ac_off_after_outage: true, battery_hot_c: 45, battery_cold_c: 0, battery_health_pct: 80,
     command_verify_s: 30, command_tries: 3, city: "Луцьк", street: "Ковельська", house: "12", use_schedule: true,
     grid_entity: ent.grid, grid_voltage_entity: null, reference_entity: "switch.washing_machine_outlet", ac_entity: ent.ac, level_entity: ent.lvl, charger_entity: "switch.charger_outlet",
     battery_temp_entity: "sensor.delta_2_max_battery_temperature", inverter_temp_entity: "sensor.delta_2_max_inv_out_temperature", health_entity: "sensor.delta_2_max_state_of_health",
