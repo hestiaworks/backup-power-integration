@@ -1,7 +1,7 @@
 """Names and defaults for Backup power."""
 
 DOMAIN = "backup_power"
-VERSION = "0.4.11"
+VERSION = "0.4.12"
 
 # The sidebar page.
 PAGE_COMPONENT = "backup-power-page"
@@ -42,6 +42,7 @@ DEFAULT_STARTUP_GRACE_MIN = 2
 DEFAULT_CHARGE_START_BELOW = 88  # percent
 DEFAULT_CHARGE_STOP_AT = 95  # percent
 DEFAULT_TOPUP_HOURS = 2  # top up from this long before a planned outage
+DEFAULT_FLARESOLVERR_URL = ""  # a FlareSolverr add-on, used only when the site answers with a Cloudflare check
 DEFAULT_BACK_ASK = False  # when the power comes back: off, the answer below applies once the grid is steady
 DEFAULT_BACK_ANSWER_MIN = 5  # time to answer "power is back, turn AC off?"
 DEFAULT_BACK_ANSWER = "off"  # only AC the module turned on for the outage

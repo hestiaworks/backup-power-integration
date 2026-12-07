@@ -118,3 +118,11 @@ def test_today_and_tomorrow_shows_times_on_the_blocks():
     for here in ('data-act="tl-pick"', 'act === "tl-pick"', "tl-labs", "tl-pop", "tl-cur", "<span>now ${this._hm(now)}</span>",
                  "Power was off ${hmIn(a, b, x.d1)} · ${dur((b - a) / 60)}", "@container (max-width:${w - 1}px){.tl-lab.hw-${w}"):
         assert here in js, here
+
+
+def test_settings_takes_a_flaresolverr_address_and_now_says_when_it_was_used():
+    """0.4.12: with the site behind a Cloudflare check, the schedule is read through FlareSolverr."""
+    from pathlib import Path
+    js = (Path(__file__).parent.parent / "custom_components/backup_power/frontend/backup-power-page.js").read_text()
+    for here in ('data-field="flaresolverr_url"', 'flaresolverr_url: "FlareSolverr address"', 'sch.via === "flaresolverr"', "through FlareSolverr"):
+        assert here in js, here

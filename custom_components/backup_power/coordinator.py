@@ -1057,13 +1057,14 @@ class BackupPowerCoordinator:
         address = self._address()
         if address is None:
             return None
-        result = await self.source.fetch(address, dt_util.utcnow())
+        result = await self.source.fetch(address, dt_util.utcnow(), self.settings.get("flaresolverr_url") or None)
         async with self._lock:
             if self._stopped:
                 return result
             now = dt_util.utcnow()
             first = self.keeper.last_good() is None
             before = (self.keeper.windows(), (self.keeper.last_result() or result).ok)
+            was_via = (self.keeper.last_good() or result).via if not first else None
             self.keeper.apply(result, now, self.reading.state == "lost")
             if result.ok:
                 self._schedule_fail_since = None
@@ -1072,6 +1073,11 @@ class BackupPowerCoordinator:
             if result.ok:
                 if not before[1] and not first:
                     await self._log(now, "Schedule read again", "The site answers again", "Schedule")
+                if result.via and not was_via:
+                    await self._log(now, "Schedule read through FlareSolverr",
+                                    "The site asks for a browser check (Cloudflare)", "Schedule")
+                elif was_via and not result.via:
+                    await self._log(now, "Schedule read directly again", "The site’s browser check is off", "Schedule")
                 await self._log_changes(now, before[0], result, first)
             elif before[1]:
                 await self._log(now, "Couldn’t read the schedule", result.error, "Schedule")
@@ -1134,7 +1140,7 @@ class BackupPowerCoordinator:
     async def find_queue(self, address: Address | dict) -> FetchResult:
         if not isinstance(address, Address):
             address = Address(*(str(address.get(k) or "").strip() for k in ("city", "street", "house")))
-        return await self.source.fetch(address, dt_util.utcnow())
+        return await self.source.fetch(address, dt_util.utcnow(), self.settings.get("flaresolverr_url") or None)
 
     async def save_settings(self, settings: dict[str, Any]) -> dict[str, str]:
         """Validate and save; returns {} or {field: "invalid:<field>"} with nothing saved."""

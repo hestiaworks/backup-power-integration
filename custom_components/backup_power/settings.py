@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -23,6 +24,9 @@ _RANGES: dict[str, tuple[float, float]] = {
 }
 _BOOLS = ("use_schedule", "back_ask", "ask_ha", "ask_panels", "ask_keep", "manage_charging", "quick_check", "quick_on_draw",
           "near_checks", "cloud_recheck", "timer_reset")
+
+
+_SOLVER_URL = re.compile(r"^https?://[A-Za-z0-9._\-\[\]:]+(:\d{1,5})?(/v1)?/?$")
 
 
 def _number(v: Any, lo: float, hi: float) -> bool:
@@ -88,6 +92,9 @@ def validate_settings(hass: HomeAssistant, s: dict[str, Any], changed) -> dict[s
                 bad(key)
         elif key in ("keep_answer", "off_answer", "back_answer"):
             if v not in ("keep", "off"):
+                bad(key)
+        elif key == "flaresolverr_url":
+            if not isinstance(v, str) or (v != "" and not _SOLVER_URL.match(v)):
                 bad(key)
         elif key in ("city", "street", "house"):
             if not isinstance(v, str):

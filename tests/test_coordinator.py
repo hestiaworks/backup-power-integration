@@ -1410,3 +1410,41 @@ async def test_power_back_asks_and_turns_ac_off_on_the_answer(hass, hass_storage
     await hass.async_block_till_done(wait_background_tasks=True)
     assert hass.states.get(AC).state == "off"
     assert c.data["question"] is None
+
+
+async def test_flaresolverr_address_is_checked_and_passed_to_the_read(hass, hass_storage, at_t0):
+    freezer = at_t0
+    storage(hass_storage, {**ADDRESS})
+    entry, c = await start(hass, freezer, fetched([]))
+    assert c.settings["flaresolverr_url"] == ""
+    for bad in ("ftp://x:8191", "db21ed7f-flaresolverr:8191", "http://", " http://x:8191", 8191):
+        assert await c.save_settings({"flaresolverr_url": bad}) == {"flaresolverr_url": "invalid:flaresolverr_url"}, bad
+    assert await c.save_settings({"flaresolverr_url": "http://db21ed7f-flaresolverr:8191"}) == {}
+    assert c.settings["flaresolverr_url"] == "http://db21ed7f-flaresolverr:8191"
+    got = []
+
+    async def fake(address, now, solver=None):
+        got.append(solver)
+        return fetched([])
+
+    c.source.fetch = fake
+    await c.check_schedule()
+    assert got == ["http://db21ed7f-flaresolverr:8191"]
+
+
+async def test_reads_through_flaresolverr_are_logged_when_they_start_and_end(hass, hass_storage, at_t0):
+    from dataclasses import replace
+
+    freezer = at_t0
+    storage(hass_storage, {**ADDRESS, "flaresolverr_url": "http://fs:8191"})
+    entry, c = await start(hass, freezer, fetched([]))
+    c.source.fetch = AsyncMock(return_value=replace(fetched([]), via="flaresolverr"))
+    await c.check_schedule()
+    await c.check_schedule()
+    rows = [(r["text"], r["why"]) for r in c.data["log"] if "FlareSolverr" in r["text"] or "directly" in r["text"]]
+    assert rows == [("Schedule read through FlareSolverr", "The site asks for a browser check (Cloudflare)")]
+    c.source.fetch = AsyncMock(return_value=fetched([]))
+    await c.check_schedule()
+    row = c.data["log"][-1]
+    assert (row["text"], row["why"]) == ("Schedule read directly again", "The site’s browser check is off")
+    assert c.data["schedule"]["via"] is None

@@ -862,7 +862,7 @@ const FIELD_LABELS = {
   keep_answer: "If nobody answers (power out)", off_wait_min: "Ask to turn AC off after", off_answer_min: "Wait for an answer (outage didn’t come)",
   off_answer: "If nobody answers (outage didn’t come)", phones: "Phones", ask_ha: "Home Assistant", ask_panels: "Panels",
   manage_charging: "Charge the battery through the charger outlet", charge_start_below: "Start charging below", charge_stop_at: "Stop charging at",
-  back_ask: "Ask whether to turn the battery’s AC off", back_answer_min: "Wait for an answer (power back)",
+  flaresolverr_url: "FlareSolverr address", back_ask: "Ask whether to turn the battery’s AC off", back_answer_min: "Wait for an answer (power back)",
   back_answer: "If nobody answers (power back)", steady_grid_min: "After an outage, wait for a steady grid", topup_hours: "Top up before a planned outage",
   near_checks: "Check more often near a planned outage", near_removed_every_min: "Taken off near its start: check every",
   timer_reset: "Restart the battery’s AC timer while waiting", timer_reset_min: "Switch AC off and on again every",
@@ -2970,7 +2970,7 @@ class BackupPowerPage extends HTMLElement {
     const schedLine = !s.use_schedule ? "Not used · only real outages are handled"
       : !this._address() ? "No address yet · Settings › Outage schedule"
         : sch.stale ? `${this._address()}${this._queues() ? ` · queue ${this._queues()}` : ""} · last read ${this._hm(T(sch.last_good_at))} · the site hasn’t answered since ${this._hm(T(sch.stale_since))}`
-          : `${this._address()}${this._queues() ? ` · queue ${this._queues()}` : ""}${fetched ? ` · checked ${this._hm(fetched)}, next check ${this._hm(sch.next_at ? T(sch.next_at) : fetched + (s.refresh_min ?? 30) * 60)}` : ""}`;
+          : `${this._address()}${this._queues() ? ` · queue ${this._queues()}` : ""}${fetched ? ` · checked ${this._hm(fetched)}${sch.via === "flaresolverr" ? " through FlareSolverr" : ""}, next check ${this._hm(sch.next_at ? T(sch.next_at) : fetched + (s.refresh_min ?? 30) * 60)}` : ""}`;
     const meter = lvl == null ? "" : `<div class="meter" role="img" aria-label="${esc(`Battery ${num(lvl)} %, charging starts below ${startBelow} % and stops at ${stopAt} %`)}"><div style="width:${Math.max(0, Math.min(100, lvl))}%"></div><i class="mk" style="left:${startBelow}%"></i><i class="mk" style="left:${stopAt}%"></i></div>`;
     const busy = this._s.busy === "check";
     return `<section><div class="sl">Power now</div><div class="grid g4">
@@ -3164,7 +3164,7 @@ class BackupPowerPage extends HTMLElement {
     const house = `${sch.rows_found ?? 0} rows for ${s.street || "the street"}${this._queues() ? ` · house ${s.house || "—"} in queue ${this._queues()}` : ` · house ${s.house || "—"} not found`}`;
     if (!s.use_schedule) row("Schedule read", "The outage schedule is not used", "");
     else if (sch.ok === false) row("Schedule read · failed", `${sch.error || "energy.volyn.ua didn’t answer"}${sch.last_good_at ? ` · last good read ${this._hm(T(sch.last_good_at))}: ${house}` : ""}`, sch.fetched_at ? `next ${this._hm(T(sch.fetched_at) + (s.refresh_min ?? 30) * 60)}` : "");
-    else if (sch.ok) row("Schedule read", `energy.volyn.ua answered · ${house} · today ${plural(nT, "outage", "outages")}, tomorrow ${nM}`, this._hm(T(sch.fetched_at)));
+    else if (sch.ok) row("Schedule read", `energy.volyn.ua answered${sch.via === "flaresolverr" ? " through FlareSolverr (the site asks for a browser check)" : ""} · ${house} · today ${plural(nT, "outage", "outages")}, tomorrow ${nM}`, this._hm(T(sch.fetched_at)));
     else row("Schedule read", this._address() ? "Not read yet" : "No address yet", "");
     const bat = this._lastLog(/^(Battery AC turned (on|off)|Couldn’t turn AC)/);
     row("Last command to the battery", bat ? `${/^Couldn/.test(bat.text) ? bat.text : `AC ${/turned on/.test(bat.text) ? "on" : "off"} · the battery confirmed it`}${bat.why ? ` · ${bat.why}` : ""}` : "None today", bat ? this._hm(T(bat.at)) : "");
@@ -3519,7 +3519,8 @@ class BackupPowerPage extends HTMLElement {
         <div class="field"><label class="fl" for="bp-house">House</label><input id="bp-house" class="inp" data-field="house" value="${esc(d.house)}">${ferrHtml(this._fieldErrFor("house"))}</div></div>
       <div class="row${d.use_schedule ? "" : " dim"}"><div class="grow small">Finds your queue on the company’s site. Your house can be listed more than once; every queue it is in counts.</div><button class="btn sm" data-act="find"${busy || !d.city || !d.street ? " disabled" : ""}>${busy ? "Looking…" : "Find my queue"}</button></div>
       ${found}
-      <div class="form${d.use_schedule ? "" : " dim"}">${this._field("Check the schedule every", this._num("refresh_min", d.refresh_min, { min: 1, max: 240, unit: "min", aria: "Check the schedule every" }), "If the site doesn’t answer, the last schedule read is kept and a warning shows on Now.")}</div>
+      <div class="form${d.use_schedule ? "" : " dim"}">${this._field("Check the schedule every", this._num("refresh_min", d.refresh_min, { min: 1, max: 240, unit: "min", aria: "Check the schedule every" }), "If the site doesn’t answer, the last schedule read is kept and a warning shows on Now.")}
+        <div class="field"><label class="fl" for="bp-fs">FlareSolverr address</label><input id="bp-fs" class="inp" data-field="flaresolverr_url" placeholder="http://db21ed7f-flaresolverr:8191" value="${esc(d.flaresolverr_url || "")}" spellcheck="false" autocapitalize="off"><span class="hint">Optional. When the site asks for a browser check (Cloudflare, HTTP 403), the schedule is read through this FlareSolverr add-on instead. Its address is the add-on’s hostname and port 8191. Empty: the last schedule read is kept until the site answers again.</span>${ferrHtml(this._fieldErrFor("flaresolverr_url"))}</div></div>
       <div class="row tall${d.use_schedule ? "" : " dim"}"><div class="grow"><div>Check more often near a planned outage</div><div class="sub">Also 15, 10 and 5 min before it starts and 5, 10 and 15 min after — the company changes plans that late.</div></div>${this._tog("near_checks", d.near_checks !== false, "Check more often near a planned outage")}</div>
       <div class="form${d.use_schedule && d.near_checks !== false ? "" : " dim"}">${this._field("Taken off near its start: check every", this._num("near_removed_every_min", d.near_removed_every_min, { min: 1, max: 60, unit: "min until its old end", aria: "After an outage is taken off near its start, check every" }), "The company often puts a changed one back within the hour.")}</div></div></section>`);
     // Devices: compact rows in groups; Battery details folded unless opened (or a field there needs fixing)

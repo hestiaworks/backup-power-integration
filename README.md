@@ -163,6 +163,18 @@ the schedule is read every `near_removed_every_min` minutes (10) until its old
 end. The log says what each read changed: a new outage, one taken off, one
 with a new end.
 
+## When the site asks for a browser check
+
+At times energy.volyn.ua puts the whole site behind Cloudflare's browser check:
+a browser passes it unseen, but Home Assistant gets HTTP 403 and the last
+schedule read is kept. Install the
+[FlareSolverr](https://github.com/FlareSolverr/FlareSolverr) add-on and put its
+address under Settings › Outage schedule › **FlareSolverr address** (the
+add-on's hostname and port 8191, for example `http://<hostname>:8191`). Each read
+still goes to the site directly first; only when the check answers, the same
+read is made through FlareSolverr's browser. Now says "through FlareSolverr"
+while that is so, and the log notes when it starts and ends.
+
 ## When the battery's readings are in doubt
 
 The battery's cloud can report AC on or off wrongly for half an hour. When AC

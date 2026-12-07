@@ -314,3 +314,102 @@ def test_a_window_taken_off_near_its_start_is_read_every_10_min_until_its_old_en
     assert next_check([], gone, _t(7, 58), _t(7, 58), True, 10) == _t(8, 8)
     assert next_check([], gone, _t(9, 55), _t(9, 55), True, 10) == _t(10, 0)
     assert next_check([], gone, _t(10, 0), _t(10, 0), True, 10) is None
+
+
+# --- the site behind a Cloudflare check: read through FlareSolverr (0.4.12) ------------
+
+FS = "http://flaresolverr.test:8191"
+CF = {"cf-mitigated": "challenge", "server": "cloudflare"}
+
+
+def _solver(aioclient_mock, answer=None):
+    """A FlareSolverr stand-in: one browser session; GETs answer the form, POSTs the results."""
+    from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMockResponse
+
+    seen = []
+
+    async def reply(method, url, data):
+        seen.append(data)
+        cmd = data["cmd"]
+        if answer is not None:
+            body = answer(data)
+        elif cmd == "sessions.create":
+            body = {"status": "ok", "session": "s1"}
+        elif cmd == "sessions.destroy":
+            body = {"status": "ok"}
+        else:
+            page = FORM if cmd == "request.get" else RESULTS
+            body = {"status": "ok", "message": "Challenge solved!", "solution": {"status": 200, "response": page}}
+        return AiohttpClientMockResponse(method, url, json=body)
+
+    aioclient_mock.post(f"{FS}/v1", side_effect=reply)
+    return seen
+
+
+async def test_a_cloudflare_check_without_flaresolverr_says_so(hass, aioclient_mock):
+    aioclient_mock.get(BASE_URL, status=403, headers=CF)
+    res = await VolynSource(hass).fetch(ADDRESS, NOW)
+    assert not res.ok and res.via is None
+    assert res.error == "The site asks for a browser check (Cloudflare, HTTP 403) · set FlareSolverr in Settings to read it anyway"
+
+
+async def test_a_cloudflare_check_is_read_through_flaresolverr(hass, aioclient_mock):
+    aioclient_mock.get(BASE_URL, status=403, headers=CF)
+    seen = _solver(aioclient_mock)
+    address = Address(city="Рованці", street="Об’їздна Перша", house="25")
+    res = await VolynSource(hass).fetch(address, NOW, FS + "/")
+    assert res.ok and res.via == "flaresolverr" and res.error is None
+    assert res.days == (date(2026, 12, 2), date(2026, 12, 3)) and res.rows_found == 94
+    assert [d["cmd"] for d in seen] == ["sessions.create", "request.get", "request.get", "request.post",
+                                        "request.get", "request.post", "sessions.destroy"]
+    assert all(d.get("session") == "s1" for d in seen[1:])
+    post = seen[3]
+    assert post["url"] == SEARCH_URL
+    # spaces as %20: FlareSolverr decodes %xx but not "+" (7 Dec: the street arrived as "Об’їздна+Перша")
+    assert "formStreet=%D0%9E%D0%B1%E2%80%99%D1%97%D0%B7%D0%B4%D0%BD%D0%B0%20%D0%9F%D0%B5%D1%80%D1%88%D0%B0" in post["postData"]
+    assert "+" not in post["postData"] and "formGpvDate=2026-12-02" in post["postData"]
+
+
+async def test_flaresolverr_not_solving_is_a_failure_and_the_session_still_goes(hass, aioclient_mock):
+    aioclient_mock.get(BASE_URL, status=403, headers=CF)
+
+    def answer(data):
+        if data["cmd"] == "sessions.create":
+            return {"status": "ok", "session": "s1"}
+        if data["cmd"] == "sessions.destroy":
+            return {"status": "ok"}
+        return {"status": "error", "message": "Error: Challenge not solved"}
+
+    seen = _solver(aioclient_mock, answer)
+    res = await VolynSource(hass).fetch(ADDRESS, NOW, FS)
+    assert not res.ok
+    assert res.error == "The site asks for a browser check (Cloudflare, HTTP 403) · FlareSolverr: Error: Challenge not solved"
+    assert seen[-1]["cmd"] == "sessions.destroy"
+
+
+async def test_flaresolverr_not_reachable_is_a_failure(hass, aioclient_mock):
+    import aiohttp
+
+    aioclient_mock.get(BASE_URL, status=403, headers=CF)
+    aioclient_mock.post(f"{FS}/v1", exc=aiohttp.ClientConnectionError("refused"))
+    res = await VolynSource(hass).fetch(ADDRESS, NOW, FS)
+    assert not res.ok
+    assert res.error == "The site asks for a browser check (Cloudflare, HTTP 403) · FlareSolverr didn’t answer at http://flaresolverr.test:8191"
+
+
+async def test_the_site_answering_directly_never_asks_flaresolverr(hass, aioclient_mock):
+    aioclient_mock.get(BASE_URL, text=FORM)
+    aioclient_mock.post(SEARCH_URL, text=RESULTS)
+    res = await VolynSource(hass).fetch(ADDRESS, NOW, FS)
+    assert res.ok and res.via is None
+    assert not [c for c in aioclient_mock.mock_calls if str(c[1]).startswith(FS)]
+
+
+def test_via_round_trips_with_the_keeper():
+    from custom_components.backup_power.schedule import _result_from_dict, _result_to_dict
+
+    r = FetchResult(True, NOW, None, (date(2026, 12, 2),), 1, (), (), None, "flaresolverr")
+    assert _result_from_dict(_result_to_dict(r)).via == "flaresolverr"
+    old = _result_to_dict(r)
+    del old["via"]
+    assert _result_from_dict(old).via is None

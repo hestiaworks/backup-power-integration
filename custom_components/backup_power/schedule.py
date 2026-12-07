@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from urllib.parse import quote, urlencode
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 
 import aiohttp
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.aiohttp_client import async_create_clientsession
+from homeassistant.helpers.aiohttp_client import async_create_clientsession, async_get_clientsession
 from homeassistant.util import dt as dt_util
 
 from .const import (
@@ -61,25 +62,98 @@ class FetchResult:
     matched: tuple[Row, ...]
     windows: tuple[Window, ...]
     error: str | None
+    via: str | None = None  # "flaresolverr": read through FlareSolverr, past a Cloudflare check
 
 
 class _Failed(Exception):
     pass
 
 
-class VolynSource:
-    def __init__(self, hass: HomeAssistant) -> None:
-        self._hass = hass
+class _Blocked(_Failed):
+    """The site answered with Cloudflare's browser check instead of the page."""
 
-    async def _text(self, session: aiohttp.ClientSession, method: str, url: str, data=None) -> str:
-        async with session.request(
+
+BLOCKED = "The site asks for a browser check (Cloudflare, HTTP 403)"
+SOLVER = "flaresolverr"
+SOLVER_TIMEOUT = aiohttp.ClientTimeout(total=100)
+SOLVER_MAX_MS = 60000  # FlareSolverr's own limit for one page
+
+
+class _Direct:
+    """Home Assistant's own HTTP client, with a fresh cookie jar per read."""
+
+    def __init__(self, session: aiohttp.ClientSession) -> None:
+        self._session = session
+
+    async def _text(self, method: str, url: str, data=None) -> str:
+        async with self._session.request(
             method, url, data=data, headers=HEADERS, timeout=TIMEOUT
         ) as resp:
+            if resp.status == 403 or "cf-mitigated" in resp.headers:
+                raise _Blocked(BLOCKED)
             if resp.status >= 400:
                 raise _Failed(f"The site answered HTTP {resp.status}")
             return await resp.text()
 
-    async def fetch(self, address: Address, now: datetime) -> FetchResult:
+    async def get(self, url: str) -> str:
+        return await self._text("GET", url)
+
+    async def post(self, url: str, data: dict) -> str:
+        return await self._text("POST", url, data)
+
+
+class _Solver:
+    """A FlareSolverr add-on: its browser passes the check and reads the pages in one session."""
+
+    def __init__(self, hass: HomeAssistant, base: str) -> None:
+        self._http = async_get_clientsession(hass)
+        self.base = base.strip().rstrip("/").removesuffix("/v1")
+        self._session: str | None = None
+
+    async def _call(self, body: dict) -> dict:
+        try:
+            async with self._http.post(f"{self.base}/v1", json=body, timeout=SOLVER_TIMEOUT) as resp:
+                out = await resp.json(content_type=None)
+        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as err:
+            raise _Failed(f"FlareSolverr didn’t answer at {self.base}") from err
+        if not isinstance(out, dict) or out.get("status") != "ok":
+            msg = out.get("message") if isinstance(out, dict) else None
+            raise _Failed(f"FlareSolverr: {msg or 'no answer it could give'}")
+        return out
+
+    async def open(self) -> None:
+        self._session = (await self._call({"cmd": "sessions.create"})).get("session")
+
+    async def close(self) -> None:
+        if self._session is not None:
+            try:
+                await self._call({"cmd": "sessions.destroy", "session": self._session})
+            except _Failed:
+                pass  # its sessions end with the add-on anyway
+            self._session = None
+
+    async def _page(self, body: dict) -> str:
+        sol = (await self._call({**body, "session": self._session, "maxTimeout": SOLVER_MAX_MS})).get("solution") or {}
+        status = sol.get("status") or 0
+        if status >= 400:
+            raise _Failed(f"FlareSolverr: the site answered HTTP {status}")
+        return sol.get("response") or ""
+
+    async def get(self, url: str) -> str:
+        return await self._page({"cmd": "request.get", "url": url})
+
+    async def post(self, url: str, data: dict) -> str:
+        # %20 for spaces: FlareSolverr decodes %xx but leaves "+" as it is (7 Dec: "Об’їздна+Перша")
+        return await self._page({"cmd": "request.post", "url": url, "postData": urlencode(data, quote_via=quote)})
+
+
+class VolynSource:
+    def __init__(self, hass: HomeAssistant) -> None:
+        self._hass = hass
+
+    async def fetch(self, address: Address, now: datetime, solver: str | None = None) -> FetchResult:
+        """`solver`: a FlareSolverr address, used only when the site answers with a Cloudflare check."""
+
         def failed(error: str) -> FetchResult:
             return FetchResult(False, now, None, (), 0, (), (), error)
 
@@ -90,43 +164,54 @@ class VolynSource:
             self._hass, cookie_jar=aiohttp.CookieJar(), auto_cleanup=False
         )
         try:
-            try:
-                form = await self._text(session, "GET", BASE_URL)
-                offered = parse_offered_dates(form)
-                if not offered:
-                    return failed("The site's page offered no dates")
-                tz = dt_util.get_default_time_zone()
-                rows: list[Row] = []
-                updated: datetime | None = None
-                for day in offered:
-                    # Only the first POST after a GET gets results, so GET before each one.
-                    await self._text(session, "GET", BASE_URL)
-                    page = await self._text(
-                        session,
-                        "POST",
-                        SEARCH_URL,
-                        {
-                            FIELD_DATE: day.isoformat(),
-                            FIELD_CITY: address.city,
-                            FIELD_STREET: address.street,
-                            FIELD_SEARCH: SEARCH_FORM_VALUE,
-                        },
-                    )
-                    parsed = parse_rows(page)
-                    if parsed is None:
-                        return failed(
-                            f"The site answered without results for {day.isoformat()}"
-                        )
-                    rows.extend(parsed)
-                    stamp = parse_updated_at(page)
-                    if stamp is not None:
-                        updated = stamp.replace(tzinfo=tz)
-            except _Failed as err:
-                return failed(str(err))
-            except (aiohttp.ClientError, asyncio.TimeoutError, UnicodeDecodeError) as err:
-                return failed(f"Could not reach the site: {err or type(err).__name__}")
+            return await self._read(_Direct(session), address, now)
+        except _Blocked as err:
+            if not solver:
+                return failed(f"{err} · set FlareSolverr in Settings to read it anyway")
+            blocked = str(err)
+        except _Failed as err:
+            return failed(str(err))
+        except (aiohttp.ClientError, asyncio.TimeoutError, UnicodeDecodeError) as err:
+            return failed(f"Could not reach the site: {err or type(err).__name__}")
         finally:
             session.detach()
+        reader = _Solver(self._hass, solver)
+        try:
+            await reader.open()
+            return await self._read(reader, address, now, via=SOLVER)
+        except _Failed as err:
+            msg = str(err)
+            return failed(f"{blocked} · {msg if msg.startswith('FlareSolverr') else 'FlareSolverr: ' + msg}")
+        finally:
+            await reader.close()
+
+    async def _read(self, reader, address: Address, now: datetime, via: str | None = None) -> FetchResult:
+        form = await reader.get(BASE_URL)
+        offered = parse_offered_dates(form)
+        if not offered:
+            raise _Failed("The site's page offered no dates")
+        tz = dt_util.get_default_time_zone()
+        rows: list[Row] = []
+        updated: datetime | None = None
+        for day in offered:
+            # Only the first POST after a GET gets results, so GET before each one.
+            await reader.get(BASE_URL)
+            page = await reader.post(
+                SEARCH_URL,
+                {
+                    FIELD_DATE: day.isoformat(),
+                    FIELD_CITY: address.city,
+                    FIELD_STREET: address.street,
+                    FIELD_SEARCH: SEARCH_FORM_VALUE,
+                },
+            )
+            parsed = parse_rows(page)
+            if parsed is None:
+                raise _Failed(f"The site answered without results for {day.isoformat()}")
+            rows.extend(parsed)
+            stamp = parse_updated_at(page)
+            if stamp is not None:
+                updated = stamp.replace(tzinfo=tz)
         matched = match_rows(rows, address.house, address.street)
         return FetchResult(
             ok=True,
@@ -137,6 +222,7 @@ class VolynSource:
             matched=tuple(matched),
             windows=tuple(windows_for(matched, tz)),
             error=None,
+            via=via,
         )
 
 
@@ -191,6 +277,7 @@ def _result_to_dict(r: FetchResult) -> dict:
         "matched": [_row_to_dict(x) for x in r.matched],
         "windows": [_window_to_dict(w) for w in r.windows],
         "error": r.error,
+        "via": r.via,
     }
 
 
@@ -204,6 +291,7 @@ def _result_from_dict(d: dict) -> FetchResult:
         matched=tuple(_row_from_dict(x) for x in d["matched"]),
         windows=tuple(_window_from_dict(x) for x in d["windows"]),
         error=d["error"],
+        via=d.get("via"),
     )
 
 
