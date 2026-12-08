@@ -49,7 +49,7 @@ from .settings import validate_settings
 from .store import _DETAIL_ENTITIES, _DEVICE_ENTITIES, BackupPowerStore, HistoryStore
 from .view import (
     answer_log, ask_text, build_data, hm, iso, nobody_answered_off_log, question_kind, reachable,
-    result_text, runtime_min, state_of, switch_of, to_float, watts_of,
+    RuntimeCheck, result_text, runtime_min, state_of, switch_of, to_float, watts_of,
 )
 from .volyn import Window
 from .zigbee import ZigbeeLink, target_of
@@ -162,6 +162,7 @@ class BackupPowerCoordinator:
         self._reply_unsub: Callable[[], None] | None = None
         self.drawing = Knowledge(store.extra.get("drawing"))  # what the battery carries (drawing.py)
         self.drawing_table: dict | None = None
+        self.runtime_check = RuntimeCheck()  # the battery's time left, checked (view.py)
         self._ac_cmd: tuple[bool, datetime] | None = None  # our own AC command: (on?, expected by)
         self._device_down = False  # the grid device's own state read as no grid at the last pass
 
@@ -848,7 +849,7 @@ class BackupPowerCoordinator:
 
     async def _notice(self, a: Notice) -> None:
         level = a.data.get("level")
-        runtime = runtime_min(self.hass, self.settings, level)
+        runtime = runtime_min(self.hass, self.settings, level, self.runtime_check)
         parts = ["Running on battery", "AC on"]
         if level is not None:
             parts.append(f"{round(level)} %")

@@ -128,17 +128,24 @@ def evaluate(ctx: ProblemContext) -> list[Problem]:
 
     w = ctx.next_window
     if w is not None and ctx.runtime_min is not None:
-        length = (w.end - w.start).total_seconds() / 60
+        # An outage already under way needs only what is left of it (8 Dec 2026: 194 min with 20 min
+        # to go was weighed against the whole 3 h 30 min).
+        during = w.start <= now
+        length = (w.end - max(w.start, now)).total_seconds() / 60
         if ctx.runtime_min < length:
             if ctx.load_w is not None:
                 lead = f"At the current {ctx.load_w:g} W it has about "
             else:
                 lead = "It has about "
-            detail = (
-                f"{lead}{_duration(ctx.runtime_min)}; the "
-                f"{_hm(w.start)}\u2013{_hm(w.end)} outage is {_duration(length)}."
-            )
-            if ctx.charging_until is not None:
+            if during:
+                detail = (f"{lead}{_duration(ctx.runtime_min)}; the outage is planned to end at "
+                          f"{_hm(w.end)}, in {_duration(length)}.")
+            else:
+                detail = (
+                    f"{lead}{_duration(ctx.runtime_min)}; the "
+                    f"{_hm(w.start)}\u2013{_hm(w.end)} outage is {_duration(length)}."
+                )
+            if ctx.charging_until is not None and not during:
                 detail += (
                     f" It is charging until {_hm(ctx.charging_until)} \u2014 or "
                     f"turn something big off before {_hm(w.start)}."
@@ -146,7 +153,7 @@ def evaluate(ctx: ProblemContext) -> list[Problem]:
             add(
                 "wont_last",
                 "warning",
-                "Battery won\u2019t last the next planned outage",
+                "Battery won\u2019t last this outage" if during else "Battery won\u2019t last the next planned outage",
                 detail,
             )
 

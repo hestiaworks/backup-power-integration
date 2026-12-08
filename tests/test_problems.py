@@ -262,3 +262,13 @@ def test_not_charging_is_quiet_at_the_charge_limit():
     assert "charger_not_charging" in keys(ctx(**on, level=80, charge_limit=95))
     assert "charger_not_charging" not in keys(ctx(**on, level=94, charge_limit=95))
     assert "charger_not_charging" not in keys(ctx(**on, level=96, charge_limit=95))
+
+
+def test_wont_last_during_the_outage_counts_only_what_is_left_of_it():
+    """8 Dec 2026, 11:40: 194 min left with 20 min of the 08:30–12:00 outage to go raised "won't last":
+    it was weighed against the whole 3 h 30 min."""
+    now_in = Window(NOW - timedelta(hours=3, minutes=10), NOW + timedelta(minutes=20), frozenset({"1"}))
+    assert "wont_last" not in by_key(ctx(next_window=now_in, runtime_min=194))
+    p = by_key(ctx(next_window=now_in, runtime_min=12, load_w=340))["wont_last"]
+    assert p.title == "Battery won’t last this outage"
+    assert p.detail == "At the current 340 W it has about 12 min; the outage is planned to end at 12:20, in 20 min."
