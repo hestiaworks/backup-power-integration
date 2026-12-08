@@ -132,3 +132,13 @@ def test_settings_takes_a_flaresolverr_address_and_now_says_when_it_was_used():
     js = (Path(__file__).parent.parent / "custom_components/backup_power/frontend/backup-power-page.js").read_text()
     for here in ('data-field="flaresolverr_url"', 'flaresolverr_url: "FlareSolverr address"', 'sch.via === "flaresolverr"', "through FlareSolverr"):
         assert here in js, here
+
+
+def test_settings_charging_waits_for_ac_off():
+    """Charging starts once the battery's AC is off; kept on: charge anyway or wait (owner, 8 Dec 2026)."""
+    from pathlib import Path
+    js = (Path(__file__).parent.parent / "custom_components/backup_power/frontend/backup-power-page.js").read_text()
+    for here in ("Start only once the battery’s AC is off", "If AC is kept on", 'data-v="charge_ac_kept|${v}"',
+                 '"Charge anyway"', '"Wait for AC off"', 'this._tog("charge_wait_ac"', "ch.waits_for_ac",
+                 "Waits for the battery’s AC to go off"):
+        assert here in js, here

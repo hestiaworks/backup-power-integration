@@ -251,3 +251,20 @@ def test_the_grid_plug_rebooting_is_not_the_owner_s_hand():
     rebooted = GridReading("present", T0, True, False)
     assert c.step(NOW, rebooted, NOW, 44, False, None) is None  # the reboot restarts the steady wait
     assert step(c, 44, outlet_on=False, since=NOW - timedelta(minutes=30)) == "on"
+
+
+# Charging waits for the battery's AC to go off (owner, 8 Dec 2026): AC off and charging start together.
+
+def test_charging_waits_while_ac_is_held_on():
+    c = Charging(ChargeSettings())
+    assert c.step(NOW, grid(), STEADY, 44, False, None, ac_hold=True) is None
+    assert c.waits_for_ac is True
+    assert c.step(NOW, grid(), STEADY, 44, False, None, ac_hold=False) == "on"
+    assert c.waits_for_ac is False
+
+
+def test_a_hold_never_stops_a_charge_or_waits_when_nothing_is_wanted():
+    c = Charging(ChargeSettings())
+    assert c.step(NOW, grid(), STEADY, 96, True, None, ac_hold=True) == "off"  # full: off as always
+    assert c.step(NOW, grid(), STEADY, 92, False, None, ac_hold=True) is None
+    assert c.waits_for_ac is False  # nothing wanted, nothing waited for

@@ -374,7 +374,7 @@ def build_data(c: BackupPowerCoordinator, now: datetime) -> dict[str, Any]:
             "off_retry_reason": c.flow.off_retry_reason,
         },
         "charging": {"entity": s.get("charger_entity"), "outlet_on": switch_of(hass, s, "charger_entity"),
-                     "commanding": c.charger_busy, **c.charging.snapshot()},
+                     "commanding": c.charger_busy, "waits_for_ac": c.charging.waits_for_ac, **c.charging.snapshot()},
         "next_window": None if nxt is None else _win(nxt),
         "windows_today": [_win(w) for w in windows if w.start < tomorrow and w.end > day],
         "windows_tomorrow": [_win(w) for w in windows if w.start < after and w.end > tomorrow],

@@ -924,7 +924,7 @@ const FIELD_LABELS = {
   off_answer: "If nobody answers (outage didn’t come)", phones: "Phones", ask_ha: "Home Assistant", ask_panels: "Panels",
   manage_charging: "Charge the battery through the charger outlet", charge_start_below: "Start charging below", charge_stop_at: "Stop charging at",
   flaresolverr_url: "FlareSolverr address", back_ask: "Ask whether to turn the battery’s AC off", back_answer_min: "Wait for an answer (power back)",
-  back_answer: "If nobody answers (power back)", steady_grid_min: "After an outage, wait for a steady grid", topup_hours: "Top up before a planned outage",
+  back_answer: "If nobody answers (power back)", charge_wait_ac: "Start only once the battery’s AC is off", charge_ac_kept: "If AC is kept on", steady_grid_min: "After an outage, wait for a steady grid", topup_hours: "Top up before a planned outage",
   near_checks: "Check more often near a planned outage", near_removed_every_min: "Taken off near its start: check every",
   timer_reset: "Restart the battery’s AC timer while waiting", timer_reset_min: "Switch AC off and on again every",
   cloud_recheck: "Ask the battery’s cloud again when in doubt", doubt_min: "Trust AC reading off by itself after",
@@ -3191,6 +3191,7 @@ class BackupPowerPage extends HTMLElement {
       chgNote = !st ? "Charging" : /^Topping up/.test(why) ? `${why} · since ${this._hm(T(st.at))}`
         : lastOut && T(lastOut.at) <= T(st.at) ? `Since ${this._hm(T(st.at))}, after ${s.steady_grid_min ?? 5} min of steady grid` : `Since ${this._hm(T(st.at))} · the battery was below ${startBelow} %`;
     } else if (ch.outlet_on) { chg = "On"; chgNote = "The battery takes no power"; }
+    else if (ch.outlet_on === false && ch.waits_for_ac) { chg = "Off"; chgNote = "Waits for the battery’s AC to go off"; }
     else if (ch.outlet_on === false) {
       chg = "Off";
       const st = this._lastLog(/^Charging started/);
@@ -3714,6 +3715,17 @@ class BackupPowerPage extends HTMLElement {
       <div class="form${on && ready && d.quick_on_draw !== false ? "" : " dim"}">${this._field("Battery output", this._num("quick_draw_w", d.quick_draw_w, { step: 10, min: 10, max: 500, unit: "W", aria: "Ask at once above, watts" }))}</div>`;
   }
 
+  /** Settings › Charging: AC off and charging start together (owner, 8 Dec 2026). */
+  _chargeWaitAc(d, chg) {
+    const on = d.charge_wait_ac !== false, live = chg && d.manage_charging !== false, kept = d.charge_ac_kept || "anyway";
+    const seg = `<div class="seg" role="group" data-field="charge_ac_kept" aria-label="If AC is kept on">${[["anyway", "Charge anyway"], ["wait", "Wait for AC off"]].map(([v, l]) =>
+      `<button class="${kept === v ? "on" : ""}" aria-pressed="${kept === v}" data-act="set" data-v="charge_ac_kept|${v}">${l}</button>`).join("")}</div>${ferrHtml(this._fieldErrFor("charge_ac_kept"))}`;
+    const hint = kept === "wait" ? "Charging starts only when AC goes off, however long that is: a battery kept on AC for hours doesn’t refill meanwhile."
+      : "The battery refills while it feeds the reserve line: fine with an ATS. Charging starts once the grid is steady.";
+    return `<div class="row tall${live ? "" : " dim"}"><div class="grow"><div>Start only once the battery’s AC is off</div><div class="sub">After an outage the grid is steady, AC goes off and charging starts at the same moment. If AC is still on then (a question about it is waiting, or someone kept it on), charging waits for AC to go off. Off: charging starts once the grid is steady, whatever AC is doing.</div></div>${this._tog("charge_wait_ac", on, "Start only once the battery’s AC is off")}</div>
+      <div class="form${live && on ? "" : " dim"}">${this._field("If AC is kept on", seg, hint)}<div class="field"><span class="hint"><b>Kept on</b> means someone answered <b>Keep AC on</b> when the power came back, or turned AC on in its app or by hand. A question still waiting is not “kept on”: charging waits for its answer either way. Before a planned outage, AC on for it never holds the top-up back.</span></div></div>`;
+  }
+
   _seg(key, value, aria) {
     return `<div class="seg" role="group" data-field="${key}" aria-label="${esc(aria)}">${[["off", "Turn AC off"], ["keep", "Keep AC on"]].map(([v, l]) =>
       `<button class="${value === v ? "on" : ""}" aria-pressed="${value === v}" data-act="set" data-v="${key}|${v}">${l}</button>`).join("")}</div>${ferrHtml(this._fieldErrFor(key))}`;
@@ -3817,7 +3829,8 @@ class BackupPowerPage extends HTMLElement {
       <div class="form${chg && d.manage_charging !== false ? "" : " dim"}">${this._field("Start charging below", this._num("charge_start_below", d.charge_start_below, { min: 0, max: 100, unit: "%", aria: "Start charging below" }), "Left alone, the battery loses 1–5 % a day just being on.")}${
         this._field("Stop charging at", this._num("charge_stop_at", d.charge_stop_at, { min: 0, max: 100, unit: "%", aria: "Stop charging at" }), "Keep the battery’s own charge limit at this or higher.")}${
         this._field("After an outage, wait for a steady grid", this._num("steady_grid_min", d.steady_grid_min, { min: 1, max: 240, unit: "min", aria: "Wait for a steady grid" }), "Starts again if the grid drops or the outlet restarts in the meantime.")}${
-        this._field("Top up before a planned outage, from", this._num("topup_hours", d.topup_hours, { min: 0, max: 24, unit: "h before", aria: "Top up hours before" }), "Charges up to the stop level even above the start level, so the battery goes into the outage full.")}</div></div></section>`);
+        this._field("Top up before a planned outage, from", this._num("topup_hours", d.topup_hours, { min: 0, max: 24, unit: "h before", aria: "Top up hours before" }), "Charges up to the stop level even above the start level, so the battery goes into the outage full.")}</div>
+      ${this._chargeWaitAc(d, chg)}</div></section>`);
     // For your automations
     sec.push(`<section><div class="sl">For your automations</div><div class="band">
       <div class="evrow"><div class="codeline"><span class="code">backup_power_restored</span><span class="small" style="margin-left:12px">event</span></div>

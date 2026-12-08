@@ -41,6 +41,8 @@ DEFAULT_STARTUP_GRACE_MIN = 2
 
 DEFAULT_CHARGE_START_BELOW = 88  # percent
 DEFAULT_CHARGE_STOP_AT = 95  # percent
+DEFAULT_CHARGE_WAIT_AC = True  # charging waits for the battery's AC to go off (coordinator.charge_hold)
+DEFAULT_CHARGE_AC_KEPT = "anyway"  # AC kept on by an answer or by hand: charge anyway | wait
 DEFAULT_TOPUP_HOURS = 2  # top up from this long before a planned outage
 DEFAULT_FLARESOLVERR_URL = ""  # a FlareSolverr add-on, used only when the site answers with a Cloudflare check
 DEFAULT_BACK_ASK = False  # when the power comes back: off, the answer below applies once the grid is steady

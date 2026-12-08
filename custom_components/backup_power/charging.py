@@ -37,6 +37,8 @@ class Charging:
         self._prev: float | None = float(prev) if prev is not None else None
         # the planned outage (its start) whose top-up already reached the stop level
         self._topped: str | None = snap.get("topped_for")
+        # Charging is wanted but waits for the battery's AC to go off (see coordinator.charge_hold).
+        self.waits_for_ac = False
 
     def commanded(self, state: Literal["on", "off"]) -> None:
         self._last = state
@@ -63,8 +65,10 @@ class Charging:
         level: float | None,
         outlet_on: bool | None,
         next_window: Window | None,
+        ac_hold: bool = False,
     ) -> Literal["on", "off"] | None:
         s = self._s
+        self.waits_for_ac = False
         prev_before = self._prev
         if level is not None:
             self._prev = level
@@ -120,6 +124,9 @@ class Charging:
             return None
 
         if want == "on" and outlet_on:
+            return None
+        if want == "on" and ac_hold:
+            self.waits_for_ac = True  # AC off and charging start together (owner, 8 Dec 2026)
             return None
         if want == "off" and not outlet_on:
             return None

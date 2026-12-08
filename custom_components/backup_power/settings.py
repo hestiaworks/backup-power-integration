@@ -22,7 +22,7 @@ _RANGES: dict[str, tuple[float, float]] = {
     "near_removed_every_min": (1, 60), "doubt_min": (1, 60), "timer_reset_min": (5, 720),
     "quick_every_s": (10, 300), "quick_draw_w": (10, 500), "command_verify_s": (1, 60), "command_tries": (1, 5),  # at most ~10 min under the pass lock
 }
-_BOOLS = ("use_schedule", "back_ask", "ask_ha", "ask_panels", "ask_keep", "manage_charging", "quick_check", "quick_on_draw",
+_BOOLS = ("use_schedule", "back_ask", "charge_wait_ac", "ask_ha", "ask_panels", "ask_keep", "manage_charging", "quick_check", "quick_on_draw",
           "near_checks", "cloud_recheck", "timer_reset")
 
 
@@ -102,6 +102,9 @@ def validate_settings(hass: HomeAssistant, s: dict[str, Any], changed) -> dict[s
                 bad(key)
         elif key == "phone_alert":
             if v not in PHONE_ALERTS:
+                bad(key)
+        elif key == "charge_ac_kept":
+            if v not in ("anyway", "wait"):
                 bad(key)
         elif key in ("keep_answer", "off_answer", "back_answer"):
             if v not in ("keep", "off"):

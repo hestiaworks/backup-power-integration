@@ -128,6 +128,19 @@ If neither answers, the Zigbee network is down and the check counts for
 nothing. The usual detection keeps working as above either way. Power is
 considered back after the grid has been steady for 5 minutes.
 
+## Charging and the battery's AC
+
+After an outage, the battery's AC goes off and charging starts at the same
+moment, once the grid has been steady (5 minutes by default). With **Start only
+once the battery's AC is off** (`charge_wait_ac`, on by default), charging that
+is due while AC is still on waits for AC to go off: while a "Turn AC off?"
+question is waiting, it starts with the answer, or when nobody answers and AC
+goes off. **If AC is kept on** (`charge_ac_kept`) decides what happens when
+someone answered Keep AC on or turned AC on by hand: **Charge anyway** (the
+default; fine with an ATS) or **Wait for AC off**. AC on for a planned outage
+still to come never holds the top-up back. While charging waits, Now says so and
+the log notes it once.
+
 ## What's drawing
 
 The What's drawing tab. During an outage, while the battery's AC carries the

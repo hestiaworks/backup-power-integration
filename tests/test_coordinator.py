@@ -1448,3 +1448,34 @@ async def test_reads_through_flaresolverr_are_logged_when_they_start_and_end(has
     row = c.data["log"][-1]
     assert (row["text"], row["why"]) == ("Schedule read directly again", "The site’s browser check is off")
     assert c.data["schedule"]["via"] is None
+
+
+async def test_charging_waits_for_ac_off_when_the_owner_chose_so(hass, hass_storage, at_t0, notify):
+    """8 Dec 2026: AC off and charging start together; AC kept on, charging waits if set to."""
+    freezer = at_t0
+    storage(hass_storage, {"charger_entity": CHARGER, "charge_ac_kept": "wait"})
+    sw = Switches(hass)
+    house(hass, ac="on", level=80, charger="off")
+    _, c = await start(hass, freezer)
+    await advance(hass, freezer, 8 * 60)
+    assert ("turn_on", CHARGER) not in sw.calls
+    assert c.data["charging"]["waits_for_ac"] is True
+    waits = [e for e in c.data["log"] if e["text"] == "Charging waits for the battery’s AC to go off"]
+    assert len(waits) == 1 and waits[0]["why"] == "AC is kept on · battery 80 %"
+    hass.states.async_set(AC, "off")
+    await advance(hass, freezer, 30)
+    assert ("turn_on", CHARGER) in sw.calls
+    assert c.data["log"][-1]["why"] == "Battery 80 % · the battery’s AC is off"
+    assert await c.save_settings({"charge_ac_kept": "later"}) == {"charge_ac_kept": "invalid:charge_ac_kept"}
+    assert await c.save_settings({"charge_wait_ac": 1}) == {"charge_wait_ac": "invalid:charge_wait_ac"}
+
+
+async def test_kept_on_charges_anyway_by_default(hass, hass_storage, at_t0, notify):
+    freezer = at_t0
+    storage(hass_storage, {"charger_entity": CHARGER})
+    sw = Switches(hass)
+    house(hass, ac="on", level=80, charger="off")
+    _, c = await start(hass, freezer)
+    assert (c.settings["charge_wait_ac"], c.settings["charge_ac_kept"]) == (True, "anyway")
+    await advance(hass, freezer, 8 * 60)
+    assert ("turn_on", CHARGER) in sw.calls

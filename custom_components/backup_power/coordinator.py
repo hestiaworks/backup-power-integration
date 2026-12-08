@@ -39,7 +39,7 @@ from .charging import ChargeSettings, Charging
 from .drawing import Knowledge, devices, gather, idle
 from .flow import (
     AcAlreadyOff, AcOff, AcOn, Ask, CloseQuestion, FireEvent, Flow, FlowSettings, NotAsked, Notice, Question,
-    Recheck, RecordOutage, ResetTimer, StopRetry, WriteNote,
+    Recheck, RecordOutage, ResetTimer, State, StopRetry, WriteNote,
 )
 from .grid import GridDetector, GridInputs, GridReading
 from .problems import _duration
@@ -97,6 +97,24 @@ def _note_dict(note) -> dict | None:
     d["started"] = note.started.isoformat()
     d["planned_start"] = note.planned_start.isoformat() if note.planned_start else None
     return d
+
+
+# States where AC is on for a planned outage still to come: the top-up before it goes on regardless.
+_AC_FOR_OUTAGE = (State.ARMED, State.WAITING_FOR_CUT, State.ASKING_KEEP, State.ON_BATTERY)
+
+
+def charge_hold(state: State, ac: bool | None, s: dict) -> bool:
+    """Whether charging waits for the battery's AC to go off (Settings › Charging).
+
+    The grid back but not settled, or a question about turning AC off still waiting: wait, so AC off
+    and charging start together. AC kept on (an answer, or turned on by hand) with the grid steady:
+    as the owner chose. AC on for a planned outage still to come: never, the top-up goes on.
+    """
+    if not s.get("charge_wait_ac", True) or ac is not True or state in _AC_FOR_OUTAGE:
+        return False
+    if state in (State.RESTORING, State.ASKING_BACK, State.ASKING_OFF):
+        return True
+    return s.get("charge_ac_kept", "anyway") == "wait"
 
 
 class BackupPowerCoordinator:
@@ -162,6 +180,7 @@ class BackupPowerCoordinator:
         self._reply_unsub: Callable[[], None] | None = None
         self.drawing = Knowledge(store.extra.get("drawing"))  # what the battery carries (drawing.py)
         self.drawing_table: dict | None = None
+        self._charge_waited = False  # charging waited for AC last pass (a "waits" line once per wait)
         self.runtime_check = RuntimeCheck()  # the battery's time left, checked (view.py)
         self._ac_cmd: tuple[bool, datetime] | None = None  # our own AC command: (on?, expected by)
         self._device_down = False  # the grid device's own state read as no grid at the last pass
@@ -868,14 +887,24 @@ class BackupPowerCoordinator:
             # command is in flight, the outlet's state is ours, not the owner's.
             return
         w = self.next_window(now)
+        hold = charge_hold(self.flow.state, switch_of(self.hass, s, "ac_entity"), s)
         want = self.charging.step(now, self.reading, self.detector.present_since, level,
-                                  switch_of(self.hass, s, "charger_entity"), w)
+                                  switch_of(self.hass, s, "charger_entity"), w, ac_hold=hold)
+        waited, self._charge_waited = self._charge_waited, self.charging.waits_for_ac
+        if self.charging.waits_for_ac and not waited and self.flow.state != State.RESTORING:
+            # Said once per wait; the seconds between AC off going out and charging aren't worth a line.
+            asked = self.flow.state in (State.ASKING_BACK, State.ASKING_OFF)
+            self._spawn(self._log(now, "Charging waits for the battery’s AC to go off",
+                                  ("A question about turning AC off is waiting" if asked else "AC is kept on")
+                                  + ("" if level is None else f" · battery {level:g} %"), "Charging"))
         if want is None:
             return
         if want == "on" and w is not None and level is not None and level >= s["charge_start_below"]:
             why = f"Topping up before the {hm(w.start)} outage · battery {level:g} %"
         else:
             why = "Battery" + ("" if level is None else f" {level:g} %")
+            if want == "on" and waited:
+                why += " · the battery’s AC is off"
         self._charger_task = self._spawn(self._charger_command(eid, want, level, why), "backup_power charger")
 
     async def _charger_command(self, eid: str, want: str, level: float | None, why: str) -> None:
