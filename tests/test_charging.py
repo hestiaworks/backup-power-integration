@@ -228,3 +228,26 @@ def test_topup_reached_once_does_not_restart_for_the_same_window():
     later = Window(start + timedelta(hours=4), start + timedelta(hours=6), frozenset({"2.2"}))
     c = Charging(ChargeSettings(), c.snapshot())
     assert step(c, 93, outlet_on=False, now=start + timedelta(hours=2, minutes=30), win=later) == "on"
+
+
+def test_an_outlet_back_off_after_a_restart_is_not_the_owner_s_hand():
+    """8 Dec 2026: charging started at 12:03, a 2-minute cut took Home Assistant down with it, and the
+    plug came back off. Last commanded on, now off read as the owner turning it off: the module let the
+    outlet be, and the battery waited at 44 % until it was turned on by hand."""
+    c = Charging(ChargeSettings(), {"last_commanded": "on", "override": False})
+    c.forget()  # Home Assistant started again: what happened meanwhile isn't known
+    assert step(c, 44, outlet_on=False) == "on"
+
+
+def test_a_hold_set_before_a_restart_stays():
+    c = Charging(ChargeSettings(), {"last_commanded": "off", "override": True})
+    c.forget()
+    assert step(c, 44, outlet_on=False) is None
+
+
+def test_the_grid_plug_rebooting_is_not_the_owner_s_hand():
+    c = Charging(ChargeSettings())
+    c.commanded("on")
+    rebooted = GridReading("present", T0, True, False)
+    assert c.step(NOW, rebooted, NOW, 44, False, None) is None  # the reboot restarts the steady wait
+    assert step(c, 44, outlet_on=False, since=NOW - timedelta(minutes=30)) == "on"

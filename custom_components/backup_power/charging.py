@@ -41,6 +41,12 @@ class Charging:
     def commanded(self, state: Literal["on", "off"]) -> None:
         self._last = state
 
+    def forget(self) -> None:
+        """Home Assistant started again: what the outlet did meanwhile isn't known, so its state now is
+        no sign of the owner's hand (8 Dec 2026: a 2-minute cut took Home Assistant down, the plug came
+        back off, and that read as the owner turning it off). A hold set before stays."""
+        self._last = None
+
     def snapshot(self) -> dict:
         return {
             "last_commanded": self._last,
@@ -75,8 +81,9 @@ class Charging:
         elif self._override and crossed:
             self._override = False
             self._last = None if outlet_on is None else ("on" if outlet_on else "off")
-        elif outlet_on is None:
-            # blip: the returning state is not a manual switch; a hold stays
+        elif outlet_on is None or grid.rebooted:
+            # blip, or the grid plug (often the outlet itself) restarted: the returning state is not
+            # a manual switch; a hold stays
             self._last = None
 
         if outlet_on is None or level is None:

@@ -532,6 +532,7 @@ class BackupPowerCoordinator:
 
     async def _boot(self, now: datetime, ac: bool | None, level: float | None) -> None:
         self.booted = True
+        self.charging.forget()  # the outlet's state now says nothing of the owner's hand
         last = self.last_seen_at_start
         if last is not None and self.flow.note is None and self.started_at - last > GAP:
             self.ha_off_gap_min = round((self.started_at - last).total_seconds() / 60)
