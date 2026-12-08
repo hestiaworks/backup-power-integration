@@ -46,7 +46,9 @@ def default_settings() -> dict[str, Any]:
         settings[key] = None
     settings.update(
         phones=[], ask_ha=True, ask_panels=True, panels="all", phone_alert="time_sensitive", capacity_wh=None,
-        typical_w={},  # a fresh dict each time, never const's
+        # What's drawing, fresh each time (never const's): device id → {"on", "off"} W, the same per
+        # model ("manufacturer|model"), and the devices hidden from the tab.
+        draws={}, model_draws={}, hidden=[],
         manual_devices=[],  # What's drawing: devices on plain sockets, added by hand
     )
     return settings
@@ -98,6 +100,11 @@ class BackupPowerStore:
         old = saved.pop("ac_off_after_outage", None)
         if isinstance(old, bool):
             saved.setdefault("back_answer", "off" if old else "keep")
+        # 0.5.0: every draw shows (no 20 W limit), and a typical draw is the device's figure when on.
+        saved.pop("drawing_min_w", None)
+        typical = saved.pop("typical_w", None)
+        if isinstance(typical, dict) and "draws" not in saved:
+            saved["draws"] = {k: {"on": w, "off": None} for k, w in typical.items()}
         self.settings = {**default_settings(), **saved}
         self.flow = data.get("flow")
         self.charging = data.get("charging")

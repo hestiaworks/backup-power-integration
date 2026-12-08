@@ -343,9 +343,10 @@ ${Array.from({ length: (TL_MAX - TL_MIN) / TL_STEP + 2 }, (_, i) => TL_MIN + i *
 .dw-split > i{display:block}
 .dw-k{background:var(--c-fret)}
 .dw-u,.dw-bar > i.dw-u{background:repeating-linear-gradient(135deg,var(--pending) 0 4px,var(--wash) 4px 8px)}
-.dw-row{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,1.2fr) minmax(0,3fr) 90px 150px;align-items:center;column-gap:16px;padding:12px 20px;font:400 14px/1.4 Barlow}
+.dw-row{display:grid;grid-template-columns:minmax(0,2.3fr) minmax(0,1.1fr) minmax(0,2.2fr) 84px 230px 36px;align-items:center;column-gap:16px;padding:10px 20px;min-height:36px;font:400 14px/1.4 Barlow}
 .dw-row.head{padding:10px 20px;font:600 11px/1 Barlow;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
-.dw-row .nm{font-weight:500;min-width:0;overflow-wrap:anywhere}
+.dw-row .nm{font-weight:500;min-width:0;overflow-wrap:anywhere;display:flex;align-items:center;gap:8px}
+.dw-row .nmt{display:flex;flex-direction:column;min-width:0}
 .dw-row .w{text-align:right;font:700 16px/1 Barlow}
 .dw-row.head .w{font:inherit}
 .dw-row .how{font:400 12px/1.3 Barlow;color:var(--muted)}
@@ -360,7 +361,42 @@ ${Array.from({ length: (TL_MAX - TL_MIN) / TL_STEP + 2 }, (_, i) => TL_MIN + i *
 .dw-foot{display:flex;align-items:center;gap:12px;padding:12px 20px;font:400 13px/1.4 Barlow;color:var(--muted)}
 .dw-foot .grow{flex:1;min-width:0}
 .dw-row .area-m{display:none}
-.dw-row.idle{grid-template-columns:minmax(0,2.2fr) minmax(0,1.2fr) 120px minmax(0,2fr)}
+.dw-row.idle{grid-template-columns:minmax(0,2.3fr) minmax(0,1.1fr) 130px 84px minmax(0,280px)}
+.dw-row .st{font:600 13px/1.3 Barlow;color:var(--muted)}
+.dw-row .st.on{color:var(--ok)}
+.dw-row.oth .sub{color:var(--ink);font-size:13px}
+.dw-row .lnk,.dw-row .area-m .lnk{padding:0;border:0;background:none;color:var(--accent-ink);font:inherit;text-decoration:underline;cursor:pointer}
+.dw-item > .dw-row.oth{background:var(--wash)}
+.dw-chev{width:24px;height:24px;flex:none;border:1px solid var(--line);background:var(--raised);color:var(--muted);font-size:14px;line-height:1;cursor:pointer;padding:0}
+.dw-each{padding:0 20px 12px 52px;display:flex;flex-wrap:wrap;gap:6px 18px;font:400 13px/1.4 Barlow;color:var(--muted)}
+.dw-more{position:relative}
+.dw-dots{width:32px;height:32px;border:1px solid var(--line);background:var(--surface);color:var(--muted);cursor:pointer;padding:0;display:grid;place-items:center}
+.dd-menu.dw-menu{left:auto;right:0;min-width:220px}
+.dw-menu .dd-opt{padding:0 16px}
+.dw-head{display:flex;align-items:center;justify-content:space-between;gap:12px 20px;flex-wrap:wrap}
+.dw-note{text-align:right;flex:1 1 260px}
+.dw-tt{font:600 15px/1.3 Barlow}
+.dw-notes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;font:400 13px/1.45 Barlow;color:var(--muted)}
+.dw-notes b{color:var(--ink);font-weight:600}
+.dv-row{display:grid;grid-template-columns:minmax(0,1fr) 210px 210px 44px;column-gap:16px;align-items:center;padding:10px 20px}
+.dv-row.dev{padding-left:42px}
+.dv-row.head{padding:10px 20px;font:600 11px/1 Barlow;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.dv-nm{display:flex;flex-direction:column;gap:2px;min-width:0}
+.dv-t{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-weight:500;overflow-wrap:anywhere}
+.dv-nm .sub{font:400 13px/1.4 Barlow;color:var(--muted)}
+.dv-nm .sub.warn{color:var(--pending)}
+.dv-f .inp::placeholder{color:var(--muted);opacity:.7}
+.dv-nm .sub + .sub{margin-top:0}
+.chip{padding:2px 8px;border-radius:999px;background:var(--raised);color:var(--muted);font:600 11px/1.4 Barlow;white-space:nowrap}
+.dv-f .dv-fl{display:none}
+.dv-f .inpu .inp,.dv-f .stp .inp{width:56px}
+.dv-meas{grid-column:span 2}
+.dv-hide{width:36px;height:36px;border:1px solid var(--line);background:var(--surface);color:var(--muted);cursor:pointer;padding:0;display:grid;place-items:center}
+.dv-group > * + *{border-top:1px solid var(--line)}
+.dv-room{width:100%;min-height:44px;display:flex;align-items:center;gap:10px;padding:0 20px;border:0;background:var(--canvas);color:var(--ink);cursor:pointer;text-align:left;font:400 14px/1.3 Barlow}
+.dv-room b{font-weight:600}
+.dv-room .chev{width:12px;color:var(--muted)}
+.dv-room .miss{margin-left:auto;font-size:13px;color:var(--pending)}
 .dw-foot b{font-weight:600;color:var(--ink)}
 .tab-w{margin-left:8px;font:600 12px/1 Barlow;color:var(--accent-ink)}
 .log-seg{margin-left:auto}
@@ -376,11 +412,32 @@ ${Array.from({ length: (TL_MAX - TL_MIN) / TL_STEP + 2 }, (_, i) => TL_MIN + i *
 @container page (max-width:760px){
  .dw-top,.dw-foot{padding-left:16px;padding-right:16px}
  .dw-row.head{display:none}
- .dw-row{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"n w" "b b" "s s";row-gap:6px;padding:12px 16px}
+ .dw-row{grid-template-columns:minmax(0,1fr) auto 36px;grid-template-areas:"n w m" "b b b" "s s s";row-gap:6px;padding:12px 16px}
+ .dw-row > .dw-more{grid-area:m}
+ .dw-row.oth{grid-template-areas:"n w ." "b b b" "s s s"}
+ .dw-row.oth > div:empty{display:none}
+ .dw-each{padding:0 16px 12px 48px}
+ .dw-note{text-align:left}
+ .dw-notes{grid-template-columns:1fr}
+ .dv-row,.dv-row.dev{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 44px;grid-template-areas:"n n h" "a b b";row-gap:10px;padding:12px 16px}
+ .dv-row > .dv-nm{grid-area:n}
+ .dv-row > .dv-hide,.dv-row > span:last-child{grid-area:h;width:44px;height:44px;align-self:start}
+ .dv-row > .f-on{grid-area:a}
+ .dv-row > .f-off{grid-area:b}
+ .dv-row > .dv-meas{grid-row:2;grid-column:1 / -1}
+ .dv-row.head{display:none}
+ .dv-f{display:flex;flex-direction:column;gap:4px}
+ .dv-f .dv-fl{display:block;font:600 12px/1.3 Barlow;color:var(--muted)}
+ .dv-f .stp .sb{width:36px;height:40px}
+ .dv-row{align-items:start}
+ .dv-f .inpu{flex-wrap:nowrap;gap:6px}
+ .dv-f .stp .inp{width:44px}
+ .dv-room{padding:0 16px}
  .dw-row .nm{grid-area:n}.dw-row .w{grid-area:w}.dw-row .dw-bar{grid-area:b;height:6px}
  .dw-row .area,.dw-row .how,.dw-row.oth .nm .sub{display:none}
  .dw-row .area-m{display:block;grid-area:s;font:400 12px/1.3 Barlow;color:var(--muted)}
  .dw-row.idle{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"n w" "s s"}
+ .dw-row.idle .st{display:none}
  .row.log.each{padding-left:28px}
  .dw-row .area-m.unk{color:var(--pending)}
  .appbar,.tabs{padding-left:16px;padding-right:16px}
@@ -798,6 +855,10 @@ const hmin = (m) => `${Math.floor(Math.round(m) / 60)} h ${pad2(Math.round(m) % 
 const NUMWORD = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten"];
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 /** "a, b and c". */
+/** A draw as the tab shows it: tenths under 10 W (a controller's 0.5 W), whole watts above. */
+const fmtW = (w) => (w == null ? "—" : w < 10 ? String(Math.round(w * 10) / 10) : String(Math.round(w)));
+const DOTS_ICON = `<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="3" cy="8" r="1.4" fill="currentColor"/><circle cx="8" cy="8" r="1.4" fill="currentColor"/><circle cx="13" cy="8" r="1.4" fill="currentColor"/></svg>`;
+const EYE_OFF_ICON = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 5.1A9.8 9.8 0 0 1 12 5c5.5 0 9 7 9 7a16 16 0 0 1-2.6 3.4M6.3 6.4C3.9 8 3 12 3 12s3.5 7 9 7c1.6 0 3-.4 4.2-1.1"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>`;
 const andList = (xs) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 const num = (v, dp = 0) => (typeof v === "number" && Number.isFinite(v) ? (dp ? v.toFixed(dp) : String(Math.round(v))) : "—");
 /** A switch or sensor state as Settings › Devices reads it: "On", "93 %", "29 °C". */
@@ -867,6 +928,8 @@ const FIELD_LABELS = {
   near_checks: "Check more often near a planned outage", near_removed_every_min: "Taken off near its start: check every",
   timer_reset: "Restart the battery’s AC timer while waiting", timer_reset_min: "Switch AC off and on again every",
   cloud_recheck: "Ask the battery’s cloud again when in doubt", doubt_min: "Trust AC reading off by itself after",
+  draws: "What’s drawing › Devices: a device’s draw", model_draws: "What’s drawing › Devices: a model’s draw",
+  hidden: "What’s drawing › Hidden", manual_devices: "What’s drawing › On plain sockets",
 };
 for (const [key, name] of DEVICES) FIELD_LABELS[key] = name;
 const SNIP = "trigger:\n  - trigger: event\n    event_type: backup_power_restored\ncondition:\n  - \"{{ trigger.event.data.minutes_out > 30 }}\"\naction:\n  - action: hassio.addon_restart\n    data: { addon: core_zigbee2mqtt }";
@@ -2137,7 +2200,7 @@ class BackupPowerPage extends HTMLElement {
     if (patch.tab && location.hash.slice(1).toLowerCase() !== patch.tab.toLowerCase()) {
       try { history.replaceState(history.state, "", location.pathname + location.search + "#" + patch.tab.toLowerCase()); } catch (_e) { /* an embedding that forbids it */ }
     }
-    if (patch.tab === "Settings" && this._settings && !this._dirty()) this._draft = JSON.parse(JSON.stringify(this._settings));
+    if ((patch.tab === "Settings" || patch.tab === "Drawing") && this._settings && !this._dirty()) this._draft = JSON.parse(JSON.stringify(this._settings));
     this._render();
   }
 
@@ -2256,12 +2319,29 @@ class BackupPowerPage extends HTMLElement {
     }
     if (act === "dd") this._set({ openDd: this._s.openDd === v ? null : v, openInfo: null });
     else if (act === "dd-close") this._set({ openDd: null });
+    else if (act === "dd-pick" && d && v.startsWith("manual:")) {
+      // A hand-added device's unit: manual:<index>:unit|<unit>.
+      const [field, unit] = v.split("|"), i = Number(field.split(":")[1]);
+      d.manual_devices = (d.manual_devices || []).map((m, j) => (j === i ? { ...m, unit } : m));
+      this._set({ openDd: null });
+    }
     else if (act === "dd-pick") { this._set({ openDd: null }); this._root.querySelector(".dd-btn")?.focus(); }
     else if (act === "dd-focus") { e.preventDefault(); this._root.getElementById(v || "bp-src")?.focus(); }
     else if (act === "tab") this._set({ tab: v, openInfo: null, pk: null });
     else if (act === "devices") { this._set({ tab: "Settings", pk: null }); requestAnimationFrame(() => this._root.getElementById("devices")?.scrollIntoView({ block: "start", behavior: "smooth" })); }
     else if (act === "answer") this._answer(v);
-    else if (act === "draw-all") this._set({ drawAll: !this._s.drawAll });
+    else if (act === "dw-view") this._set({ dwView: v, dwMenu: null });
+    else if (act === "dw-menu") this._set({ dwMenu: this._s.dwMenu === v ? null : v });
+    else if (act === "dw-menu-close") this._set({ dwMenu: null });
+    else if (act === "dw-grp") { const o = this._s.dwGrp || (this._s.dwGrp = new Set()); o.has(v) ? o.delete(v) : o.add(v); this._render(); }
+    else if (act === "dw-room") { const o = this._s.dwRooms || (this._s.dwRooms = {}); o[v] = !this._root.querySelector(`.dv-room[data-v="${CSS.escape(v)}"]`)?.getAttribute("aria-expanded")?.startsWith("t"); this._render(); }
+    else if (act === "dw-goto") this._dwGoto(v);
+    else if (act === "dw-hide" && d) { d.hidden = [...new Set([...(d.hidden || []), v])]; this._set({ dwMenu: null }); }
+    else if (act === "dw-show" && d) {
+      const x = (this._data?.drawing?.devices || []).find((y) => y.ids.includes(v));
+      d.hidden = (d.hidden || []).filter((i) => i !== v && !(x && x.ids.includes(i)));
+      this._render();
+    }
     else if (act === "log-mode") this._set({ logAll: v === "all" });
     else if (act === "log-open") { const o = this._s.logOpen || (this._s.logOpen = new Set()); o.has(v) ? o.delete(v) : o.add(v); this._render(); }
     else if (act === "log-hist") { this._pk.set("hx", { period: "today" }, true); this._set({ tab: "History" }); window.scrollTo?.(0, 0); }
@@ -2312,6 +2392,19 @@ class BackupPowerPage extends HTMLElement {
     }
     else if (act === "tq-send") this._testCall(`${BP}/test_question`);
     else if (act === "tq-cancel") this._testCall(`${BP}/test_question/cancel`);
+  }
+
+  /** To What's drawing › Devices, opened at a device, a model or the plain sockets. */
+  _dwGoto(v) {
+    const x = (this._data?.drawing?.devices || []).find((y) => y.id === v);
+    if (x) (this._s.dwRooms || (this._s.dwRooms = {}))[x.area || "No room"] = true;
+    this._set({ tab: "Drawing", dwView: "devices", dwMenu: null });
+    if (!v) { window.scrollTo?.(0, 0); return; }
+    requestAnimationFrame(() => {
+      const el = this._root.querySelector(`[data-dw="${CSS.escape(v)}"]`);
+      el?.scrollIntoView({ block: "center", behavior: "smooth" });
+      el?.querySelector("input")?.focus({ preventScroll: true });
+    });
   }
 
   async _answer(v) {
@@ -2367,13 +2460,22 @@ class BackupPowerPage extends HTMLElement {
       if (e.type === "change" || f === "unit") this._render(); else this._refreshSaveBar();
       return;
     }
-    if (key.startsWith("typical_w:")) {
-      // What's drawing: one device's typical draw, kept in the typical_w setting; empty = not set.
-      const id = key.slice("typical_w:".length), n = Number(el.value), next = { ...(this._draft.typical_w || {}) };
-      if (el.value.trim() === "") delete next[id];
-      else if (Number.isFinite(n)) next[id] = n;
-      else return;
-      this._draft.typical_w = next;
+    if (key.startsWith("dw:") || key.startsWith("dwm:")) {
+      // What's drawing › Devices: dw:<on|off>:<device id> or dwm:<on|off>:<model>; empty = not set.
+      const [kind, f, ...rest] = key.split(":"), id = rest.join(":"), book = kind === "dwm" ? "model_draws" : "draws";
+      const raw = el.value.trim(), n = Number(raw);
+      if (raw !== "" && !Number.isFinite(n)) return;
+      const next = { ...(this._draft[book] || {}) };
+      let cur = { on: null, off: null };
+      if (kind === "dw") {
+        // A joined device's figures may sit under any of its entries; they move to its own id.
+        const x = (this._data?.drawing?.devices || []).find((y) => y.id === id);
+        cur = x ? this._dwOwn(x, this._draft) : { ...cur, ...(next[id] || {}) };
+        for (const i of x?.ids || []) delete next[i];
+      } else cur = { ...cur, ...(next[id] || {}) };
+      cur[f] = raw === "" ? null : n;
+      if (cur.on == null && cur.off == null) delete next[id]; else next[id] = cur;
+      this._draft[book] = next;
       if (e.type === "change") this._render(); else this._refreshSaveBar();
       return;
     }
@@ -2655,7 +2757,8 @@ class BackupPowerPage extends HTMLElement {
     const g = this._data?.grid;
     const [pill, cls] = !g ? ["", ""] : g.outage ? ["Power out", "status critical"] : g.state === "present" ? ["Grid on", "status online"] : ["Grid unknown", "status offline"];
     const s = this._saved();
-    const right = this._s.tab === "Settings"
+    // What's drawing › Devices edits settings too, so the bar comes along (and stays while a hide is unsaved).
+    const right = this._s.tab === "Settings" || (this._s.tab === "Drawing" && (this._s.dwView === "devices" || this._dirty()))
       ? this._saveBar()
       : `<span class="small hide-sm">${esc(this._batteryName())}</span>${this._queueText() ? `<span class="id" title="${esc(`Volynoblenergo · ${this._address()}`)}">${esc(this._queueText())}</span>` : s.use_schedule === false ? `<span class="id">schedule off</span>` : ""}`;
     // ☰ shows only on a phone, where Home Assistant hides its own header and this is the way to its menu.
@@ -2838,65 +2941,194 @@ class BackupPowerPage extends HTMLElement {
       <span class="${c.pillCls}">${esc(c.pill)}</span></div>${stale}</section>`;
   }
 
-  /** What's drawing, its own tab: the table while the battery carries the house, the known battery line otherwise. */
+  /** What's drawing, its own tab: Drawing now (what the battery carries in an outage, what the battery
+   *  line draws otherwise) and Devices, where the draws are set and devices hidden. */
   _drawingTab(d) {
-    const t = d.drawing;
-    if (t?.mode === "outage" && t.total_w != null) {
+    const t = d.drawing || {};
+    const view = this._s.dwView === "devices" ? "devices" : "now";
+    const hidden = new Set(this._draft?.hidden || []);
+    const n = (t.devices || []).filter((x) => !x.ids.some((i) => hidden.has(i))).length;
+    const out = t.mode === "outage" && t.total_w != null;
+    const note = view === "devices" ? "The devices on the battery line, found in outages. Set what each draws, then Save. A hidden device never shows on What’s drawing."
+      : out ? "Every device that draws something, however little" : "Every device on the battery line that draws something now";
+    const head = `<section><div class="dw-head"><div class="seg" role="group" aria-label="What’s drawing">${[["now", "Drawing now"], ["devices", `Devices · ${n}`]].map(([v, l]) =>
+      `<button class="${view === v ? "on" : ""}" aria-pressed="${view === v}" data-act="dw-view" data-v="${v}">${esc(l)}</button>`).join("")}</div><span class="small dw-note">${esc(note)}</span></div></section>`;
+    if (view === "devices") return `<main>${head}${this._drawingDevices(t)}</main>`;
+    if (out) {
       const lvl = d.battery?.level;
-      return `<main><section><div class="sl">On the battery · since ${this._hm(T(d.grid?.outage_since))}${lvl != null ? ` <span class="est">— battery ${num(lvl)} %</span>` : ""}</div>${this._drawingTable(t)}</section></main>`;
+      return `<main>${head}<section><div class="sl">On the battery · since ${this._hm(T(d.grid?.outage_since))}${lvl != null ? ` <span class="est">— battery ${num(lvl)} %</span>` : ""}</div>${this._drawingTable(t)}</section>${this._drawingNotes(t)}</main>`;
     }
-    return `<main>${this._drawingIdle(t)}</main>`;
+    return `<main>${head}${this._drawingIdle(t)}</main>`;
+  }
+
+  /** Drawing now's rows, less the devices hidden since the last save (the module leaves out the saved ones). */
+  _dwRows(t) {
+    const hidden = new Set(this._draft?.hidden || []);
+    return (t.rows || []).filter((r) => !hidden.has(r.id));
+  }
+
+  /** One row of Drawing now: a device, a model's controllers on standby, or a device on a plain socket. */
+  _dwRow(r, { total = 0, idle = false } = {}) {
+    const open = !!this._s.dwGrp?.has(r.id);
+    const w = `${r.kind === "measured" ? "" : "≈"}${fmtW(r.w)} W`;
+    const chev = r.members ? `<button type="button" class="dw-chev" data-act="dw-grp" data-v="${esc(r.id)}" aria-expanded="${open}" aria-label="${open ? "Hide" : "Show"} each">${open ? "▾" : "▸"}</button>` : "";
+    const nm = `<div class="nm">${chev}<span class="nmt"><span>${esc(r.name)}</span>${r.sub ? `<span class="sub">${esc(r.sub)}</span>` : ""}</span></div>`;
+    const pct = total > 0 ? Math.max(r.w > 0 ? 1.5 : 0, Math.min(100, r.w / total * 100)).toFixed(1) : 0;
+    const mid = idle ? `<div class="st${r.state === "Off" ? "" : " on"}">${esc(r.state)}</div>`
+      : `<div class="dw-bar"><i class="${r.kind === "measured" ? "" : "lr"}" style="width:${pct}%"></i></div>`;
+    const each = open ? `<div class="dw-each">${r.members.map((m) => `<span>${esc(m)}</span>`).join("")}</div>` : "";
+    return `<div class="dw-item"><div class="dw-row${idle ? " idle" : ""}">${nm}<div class="area small">${esc(r.area || "—")}</div>${mid}<div class="w">${w}</div><div class="how">${esc(r.how)}</div>${idle ? "" : this._dwMenu(r)}
+      <div class="area-m">${esc([r.area, idle ? r.state : null, r.how].filter(Boolean).join(" · "))}</div></div>${each}</div>`;
+  }
+
+  /** ⋯ on a row of Drawing now: set its draw on Devices, or hide it. */
+  _dwMenu(r) {
+    const open = this._s.dwMenu === r.id;
+    const items = r.id.startsWith("manual:") ? [["dw-goto", "manual", "Edit on Devices…"]]
+      : r.id.startsWith("model:") ? [["dw-goto", r.id, "Set the model’s draw…"]]
+        : [["dw-goto", r.id, "Set its draw…"], ["dw-hide", r.id, "Hide from What’s drawing"]];
+    return `<div class="dw-more"><button type="button" class="dw-dots" data-act="dw-menu" data-v="${esc(r.id)}" aria-haspopup="menu" aria-expanded="${open}" aria-label="More for ${esc(r.name)}">${DOTS_ICON}</button>${
+      open ? `<div class="dd-scrim" data-act="dw-menu-close"></div><div class="dd-menu dw-menu" role="menu">${items.map(([a, v, l]) =>
+        `<button type="button" class="dd-opt" role="menuitem" data-act="${a}" data-v="${esc(v)}">${esc(l)}</button>`).join("")}</div>` : ""}</div>`;
   }
 
   _drawingIdle(t) {
-    const rows = t?.rows || [];
-    const intro = `<div class="band"><div class="row tall"><div class="grow"><div>The grid is carrying the house</div><div class="sub">During an outage, while the battery carries the house, this tab shows what it is feeding: its total output, each device on the battery line that is on, and what isn’t accounted for.</div></div></div></div>`;
-    if (!rows.length) return `<section>${intro}</section><section><div class="sl">On the battery line</div><div class="band"><div class="row"><div class="grow small">Nothing worked out yet. The list is made in the next outage, three minutes in: every device still reachable while the grid is off is on the battery line.</div></div></div></section>`;
-    const how = (r) => r.kind === "measured" ? ["measured", ""] : r.kind === "learned"
-      ? [r.state === "on" ? "learned in an outage" : `≈${r.learned_w} W when on · learned in ${plural(r.outages || 1, "outage", "outages")}`, ""]
-      : r.kind === "typical" ? ["typical, from Settings", ""]
-        : r.kind === "manual" ? ["your estimate, added in Settings", ""]
-          : ["not learned yet · a typical draw can be set in Settings", " unk"];
-    const now = (r) => r.state === "unknown" ? "—" : r.w != null ? `${["learned", "typical", "manual"].includes(r.kind) ? "≈" : ""}${r.w} W` : r.state;
-    const body = rows.map((r) => { const [h, u] = how(r); return `<div class="dw-row idle"><div class="nm">${esc(r.name)}</div><div class="area small">${esc(r.area || "—")}</div><div class="w">${esc(now(r))}</div><div class="how${u}">${esc(h)}</div><div class="area-m${u}">${esc([r.area, h].filter(Boolean).join(" · "))}</div></div>`; }).join("");
+    const rows = this._dwRows(t);
     const when = t.learned_at ? ` <span class="est">— worked out in the outages, last on ${this._dm(T(t.learned_at))} at ${this._hm(T(t.learned_at))}</span>` : "";
-    return `<section>${intro}</section><section><div class="sl">On the battery line${when}</div><div class="band">
-      <div class="dw-row idle head"><div>Device</div><div>Room</div><div class="w">Draw now</div><div>How we know</div></div>${body}
-      <div class="dw-foot"><div class="grow">${t.on_w ? `If the power went now, about <b>${t.on_w} W</b> of these would move to the battery, plus whatever isn’t on a smart device.` : "Nothing on the battery line is drawing now."}</div></div></div></section>`;
+    if (!(t.devices || []).length && !rows.length) {
+      return `<section><div class="sl">On the battery line</div><div class="band"><div class="row tall"><div class="grow"><div>The grid is carrying the house</div><div class="sub">Nothing worked out yet. The list is made in the next outage, three minutes in: every device still reachable while the grid is off is on the battery line. During an outage this tab shows what the battery feeds.</div></div></div></div></section>`;
+    }
+    const nd = t.no_draw || [], quiet = t.quiet || 0;
+    const notListed = [quiet ? `${plural(quiet, "device", "devices")} drawing nothing now` : "",
+      nd.length ? `${plural(nd.length, "device", "devices")} on with no draw set (${nd.length > 3 ? `${nd.slice(0, 3).join(", ")} and ${nd.length - 3} more` : andList(nd)})` : ""].filter(Boolean);
+    return `<section><div class="sl">On the battery line${when}</div><div class="band">
+      <div class="dw-top"><div class="dw-tt">The grid is carrying the house</div><div class="small">${t.on_w ? `If the power went now, about <b>${t.on_w} W</b> would move to the battery, plus what isn’t accounted for.` : "Nothing on the battery line is drawing now."} During an outage this tab shows the battery’s real output.</div></div>
+      <div class="dw-row idle head"><div>Device</div><div>Room</div><div>State</div><div class="w">Draw</div><div>How we know</div></div>
+      ${rows.map((r) => this._dwRow(r, { idle: true })).join("")}
+      ${notListed.length ? `<div class="dw-foot"><div class="grow">Not listed: ${esc(andList(notListed))}.</div>${nd.length ? `<button type="button" class="btn sm" data-act="dw-view" data-v="devices">Set their draws</button>` : ""}</div>` : ""}</div></section>`;
   }
 
   _drawingTable(t) {
-    const total = t.total_w, all = !!this._s.drawAll;
+    const total = t.total_w;
     const pct = (w) => total > 0 ? Math.max(w > 0 ? 1 : 0, Math.min(100, Math.round(w / total * 100))) : 0;
-    const known = Math.min(t.known_w, total), other = t.other_w ?? 0;
-    const kindText = (r) => r.kind === "measured" ? "measured" : r.kind === "learned" ? "learned in an outage"
-      : r.kind === "typical" ? "typical, from Settings" : r.kind === "manual" ? "your estimate" : "on · draw not known yet";
-    const row = (r) => {
-      const w = r.w == null ? "?" : `${["learned", "typical", "manual"].includes(r.kind) ? "≈" : ""}${r.w} W`;
-      const unk = r.kind === "unknown" ? " unk" : "";
-      return `<div class="dw-row"><div class="nm">${esc(r.name)}</div><div class="area small">${esc(r.area || "—")}</div>
-        <div class="dw-bar"><i class="${["learned", "typical", "manual"].includes(r.kind) ? "lr" : ""}" style="width:${r.w == null ? 0 : pct(r.w)}%"></i></div>
-        <div class="w">${w}</div><div class="how${unk}">${kindText(r)}</div>
-        <div class="area-m${unk}">${esc([r.area, kindText(r)].filter(Boolean).join(" · "))}</div></div>`;
-    };
-    const rows = [...t.rows, ...(all ? t.small : [])];
-    const n = t.small.length, lim = t.min_w;
-    const foot = all ? `All devices that are on · under ${lim} W included`
-      : n ? `Showing ${lim} W and above · ${n} more under ${lim} W (${t.small_w} W together) · the limit is in Settings` : `Showing ${lim} W and above · the limit is in Settings`;
-    const toggle = n ? `<button class="btn sm" data-act="draw-all">${all ? `Show ${lim} W and above` : "Show all"}</button>` : "";
-    const over = t.over ? `<div class="dw-foot"><div class="grow">The known draws add up to more than the battery gives: some estimates in Settings look too high.</div></div>` : "";
+    const rows = this._dwRows(t);
+    const known = Math.min(t.known_w, total), other = t.other_w ?? 0, nd = t.no_draw || [];
+    const why = `Ordinary sockets, chargers, a lamp on no smart switch${nd.length ? ` — and ${plural(nd.length, "device", "devices")} on with no draw set: ${andList(nd)}.` : "."}`;
+    const set = nd.length ? ` <button type="button" class="lnk" data-act="dw-view" data-v="devices">Set their draws</button>` : "";
+    const over = t.over ? `<div class="dw-foot"><div class="grow">The known draws add up to more than the battery gives: some figures on Devices look too high.</div></div>` : "";
     const early = t.settled ? "" : `<div class="dw-foot"><div class="grow">Working out which devices are on the battery: the list fills in about 3 min into the outage.</div></div>`;
-    const why = "Regular outlets, chargers, a light without a smart switch…";
     return `<div class="band">
       <div class="dw-top"><div class="dw-sum"><div><span class="big">${total}</span><span class="unit">W</span><span class="small" style="margin-left:10px">from the battery</span></div>
         <div class="small"><b>${known} W</b> known · <b class="oth">${other} W</b> not accounted for</div></div>
         <div class="dw-split" role="img" aria-label="${esc(`${total} W: ${known} W from known devices, ${other} W not accounted for`)}"><i class="dw-k" style="width:${pct(known)}%"></i><i class="dw-u" style="width:${pct(other)}%"></i></div></div>
-      <div class="dw-row head"><div>Device</div><div>Room</div><div></div><div class="w">Draw</div><div>How we know</div></div>
-      <div class="dw-row oth"><div class="nm">Not accounted for<div class="sub">${why}</div></div><div class="area small">—</div>
-        <div class="dw-bar"><i class="dw-u" style="width:${pct(other)}%"></i></div><div class="w">~${other} W</div><div class="how">battery total minus the rest</div>
-        <div class="area-m">${why}</div></div>
-      ${rows.map(row).join("")}${over}${early}
-      <div class="dw-foot"><div class="grow">${esc(foot)}</div>${toggle}</div></div>`;
+      <div class="dw-row head"><div>Device</div><div>Room</div><div></div><div class="w">Draw</div><div>How we know</div><div></div></div>
+      <div class="dw-item"><div class="dw-row oth"><div class="nm"><span class="nmt"><span>Not accounted for</span><span class="sub">${esc(why)}${set}</span></span></div><div class="area small">—</div>
+        <div class="dw-bar"><i class="dw-u" style="width:${pct(other)}%"></i></div><div class="w">~${other} W</div><div class="how">battery total minus the rest</div><div></div>
+        <div class="area-m">${esc(why)}${set}</div></div></div>
+      ${rows.map((r) => this._dwRow(r, { total })).join("")}${over}${early}
+      <div class="dw-foot"><div class="grow">${rows.length ? `${plural(rows.length, "row", "rows")} that draw something. A device with no number isn’t a row: it is part of Not accounted for.` : "Nothing known draws anything yet."}</div><button type="button" class="btn sm" data-act="dw-view" data-v="devices">Devices and draws</button></div></div>`;
+  }
+
+  /** Under the outage table: what a reader may wonder about the rows above, only for the rows there are. */
+  _drawingNotes(t) {
+    const rows = this._dwRows(t), notes = [];
+    if (rows.some((r) => (r.sub || "").startsWith("dimmable"))) notes.push(["A dimmable light", "shows its draw at the brightness it has now: your full-brightness figure × brightness, plus what its controller takes when off."]);
+    if (rows.some((r) => r.members)) notes.push(["Controllers of one model that are off but still draw", "are one row, opened with the arrow, so many rows of half a watt don’t bury the big ones."]);
+    if (rows.some((r) => (r.sub || "").startsWith("one device"))) notes.push(["One TV, one row.", "Entries Home Assistant keeps for the same device are joined: same name, or the same network address."]);
+    return notes.length ? `<div class="dw-notes">${notes.map(([b, s]) => `<span><b>${esc(b)}</b> ${esc(s)}</span>`).join("")}</div>` : "";
+  }
+
+  // ---- What's drawing › Devices: the draws, set in the draft and saved with the bar ----------------
+
+  /** A device's own figures in the draft, kept under any of its joined entries' ids. */
+  _dwOwn(x, d) {
+    const draws = d.draws || {};
+    for (const i of [x.id, ...x.ids]) if (draws[i]) return { on: draws[i].on ?? null, off: draws[i].off ?? null };
+    return { on: null, off: null };
+  }
+
+  /** The line under a device's name: joined from, what it learned, what stands in, and what is missing. */
+  _dwSub(x, own, mdl) {
+    const parts = [];
+    const off = own.off ?? mdl.off ?? null, full = x.dimmable ? " at full" : "";
+    if (x.learned_w != null) parts.push(`Learned ≈${fmtW(x.learned_w + (x.dimmable ? 0 : off || 0))} W${full}, from ${plural(x.outages || 1, "outage", "outages")}${own.on != null ? " · yours is used" : ""}`);
+    const on = own.on ?? (x.learned_w != null ? x.learned_w + (x.dimmable ? 0 : off || 0) : mdl.on ?? null);
+    let warn = false;
+    if (on == null) {
+      warn = true;
+      parts.push(x.dimmable ? `No full-brightness draw set: ${off ? `off it counts ${fmtW(off)} W, ` : ""}on it isn’t known` : "No draw set: not on the tab, part of Not accounted for");
+    } else if (own.on == null && x.learned_w == null) {
+      parts.push(`Takes the model’s ${fmtW(mdl.on)} W${full} on${off != null && own.off == null ? `, ${fmtW(off)} W off` : ""}`);
+    }
+    if (x.on && x.dimmable && x.level != null && on != null) parts.push(`now on at ${x.level} % ≈${fmtW(on * x.level / 100 + (off || 0))} W`);
+    else if (x.on && x.dimmable && x.level != null) parts.push(`now on at ${x.level} %`);
+    else if (!x.on && !warn && off && own.off == null && mdl.off != null) parts.push(`off · ${fmtW(off)} W from the model`);
+    return [parts.join(" · "), warn];
+  }
+
+  _dwField(field, label, value, { step = 1, placeholder = "?", name = "" } = {}) {
+    return `<div class="dv-f f-${field.split(":")[1]}"><span class="dv-fl">${esc(label)}</span>${this._num(field, value, { step, min: 0, max: 3000, unit: "W", aria: `${label}, ${name}`, nullable: true, placeholder })}</div>`;
+  }
+
+  _dwDevRow(x, d) {
+    const own = this._dwOwn(x, d), mdl = (x.model && (d.model_draws || {})[x.model]) || {};
+    const joined = x.sources?.length ? `<div class="sub">${esc(`Joined from ${x.ids.length} entries: ${x.sources.join(", ")}`)}</div>` : "";
+    const [sub, warn] = x.metered ? ["", false] : this._dwSub(x, own, mdl);
+    const onLabel = x.dimmable ? "At full brightness" : "When on";
+    const ph = (v) => (v != null ? fmtW(v) : "?");
+    const fields = x.metered ? `<div class="dv-meas small">Measured by its own meter · ${fmtW(x.w ?? 0)} W now</div>`
+      : `${this._dwField(`dw:on:${x.id}`, onLabel, own.on, { placeholder: ph(mdl.on), name: x.name })}${this._dwField(`dw:off:${x.id}`, "When off", own.off, { step: 0.1, placeholder: ph(mdl.off), name: x.name })}`;
+    return `<div class="dv-row dev" data-dw="${esc(x.id)}"><div class="dv-nm"><div class="dv-t"><span>${esc(x.name)}</span><span class="chip">${esc(x.kind)}</span></div>${joined}${sub ? `<div class="sub${warn ? " warn" : ""}">${esc(sub)}</div>` : ""}</div>${fields}
+      <button type="button" class="dv-hide" data-act="dw-hide" data-v="${esc(x.id)}" aria-label="Hide ${esc(x.name)}" title="Hide from What’s drawing">${EYE_OFF_ICON}</button></div>`;
+  }
+
+  /** A device with no number of its own, its model's or an outage's: it is in Not accounted for. */
+  _dwMissing(x, d) {
+    if (x.metered || x.learned_w != null) return false;
+    const mdl = (x.model && (d.model_draws || {})[x.model]) || {};
+    return this._dwOwn(x, d).on == null && mdl.on == null;
+  }
+
+  _drawingDevices(t) {
+    const d = this._draft;
+    if (!d) return `<section><div class="band"><div class="row"><div class="grow small">Loading settings…</div></div></div></section>`;
+    const hidden = new Set(d.hidden || []);
+    const all = t.devices || [], devs = all.filter((x) => !x.ids.some((i) => hidden.has(i)));
+    const sec = [];
+    const models = t.models || [];
+    if (models.length) {
+      sec.push(`<section><div class="sl">Set once for a model <span class="est">— every device of it takes these, unless you set its own below</span></div><div class="band">
+        ${models.map((m) => {
+          const f = (d.model_draws || {})[m.key] || {}, onLabel = m.dimmable ? "At full brightness" : "When on";
+          const sub = `${plural(m.n, "device", "devices")} · ${m.dimmable ? "dimmable lights: “when on” is at full brightness" : andList(m.names)}`;
+          return `<div class="dv-row" data-dw="model:${esc(m.key)}"><div class="dv-nm"><div class="dv-t"><span>${esc(m.name)}</span></div><div class="sub">${esc(sub)}</div></div>${
+            this._dwField(`dwm:on:${m.key}`, onLabel, f.on ?? null, { name: m.name })}${this._dwField(`dwm:off:${m.key}`, "When off", f.off ?? null, { step: 0.1, name: m.name })}<span></span></div>`;
+        }).join("")}
+        <div class="row"><div class="grow small">Only models with more than one device and no meter of their own. A controller that stays on its network with its light off always draws a little: that is its “when off”.</div></div></div></section>`);
+    }
+    const missing = devs.filter((x) => this._dwMissing(x, d)).length;
+    const rooms = new Map();
+    for (const x of devs) { const k = x.area || "No room"; if (!rooms.has(k)) rooms.set(k, []); rooms.get(k).push(x); }
+    const names = [...rooms.keys()].sort((a, b) => (a === "No room") - (b === "No room") || a.localeCompare(b));
+    const open = this._s.dwRooms || (this._s.dwRooms = {});
+    const body = !devs.length
+      ? `<div class="row"><div class="grow small">${all.length ? "Every device on the battery line is hidden." : "Nothing worked out yet. The list is made in the next outage, three minutes in: every device still reachable while the grid is off is on the battery line."}</div></div>`
+      : `<div class="dv-row head"><div>Device</div><div>When on · at full</div><div>When off</div><div></div></div>${names.map((room) => {
+        const list = rooms.get(room), miss = list.filter((x) => this._dwMissing(x, d)).length;
+        const isOpen = open[room] ?? miss > 0;
+        return `<div class="dv-group"><button type="button" class="dv-room" data-act="dw-room" data-v="${esc(room)}" aria-expanded="${isOpen}"><span class="chev">${isOpen ? "▾" : "▸"}</span><b>${esc(room)}</b><span class="small">${plural(list.length, "device", "devices")}</span>${miss ? `<span class="miss">${miss} with no draw set</span>` : ""}</button>${
+          isOpen ? list.map((x) => this._dwDevRow(x, d)).join("") : ""}</div>`;
+      }).join("")}`;
+    sec.push(`<section><div class="sl">By room <span class="est">— ${plural(devs.length, "device", "devices")}${missing ? ` · ${missing} with no draw set` : ""}</span></div><div class="band">${body}</div></section>`);
+    sec.push(`<section data-dw="manual"><div class="sl">On plain sockets <span class="est">— added by hand; each counts as always on, at its average draw</span></div><div class="band">${this._manualRows(d)}</div></section>`);
+    const byId = (id) => all.find((x) => x.ids.includes(id));
+    const hiddenRows = [
+      ...(t.left_out || []).map((h) => `<div class="row tall"><div class="grow"><div>${esc(h.name)}</div><div class="sub">Left out automatically: ${esc(h.why)}</div></div></div>`),
+      ...(d.hidden || []).map((id) => { const x = byId(id); return `<div class="row tall"><div class="grow"><div>${esc(x ? x.name : "A device no longer found")}</div><div class="sub">${esc(x ? [x.area, "Hidden by you"].filter(Boolean).join(" · ") : "Hidden by you")}</div></div><button type="button" class="btn sm" data-act="dw-show" data-v="${esc(id)}">Show again</button></div>`; }),
+    ];
+    sec.push(`<section><div class="sl">Hidden <span class="est">— never on What’s drawing; their draw stays in Not accounted for</span></div><div class="band">${hiddenRows.join("")}
+      <div class="row"><div class="grow small">Left out without asking, as before: the battery itself, phones, and the house’s own modules (Underfloor heating, Room Thermostat, eBUS boiler). The boiler’s draw is its outlet.</div></div></div></section>`);
+    return sec.join("");
   }
 
   _powerNow(d) {
@@ -3429,32 +3661,21 @@ class BackupPowerPage extends HTMLElement {
 
   // ---- Settings -------------------------------------------------------
 
-  /** What's drawing settings: devices on plain sockets of the battery line, added by hand. */
+  /** What's drawing › Devices: devices on plain sockets of the battery line, added by hand. */
   _manualRows(d) {
     const list = d.manual_devices || [];
     const UNITS = [["w", "W"], ["kwh_month", "kWh a month"], ["kwh_year", "kWh a year"]];
     const MAX = { w: 3000, kwh_month: 2200, kwh_year: 26000 };
     const avg = (m) => { const v = Number(m.value) || 0; return Math.round(m.unit === "kwh_month" ? v * 1000 / 730 : m.unit === "kwh_year" ? v * 1000 / 8760 : v); };
-    const head = `<div class="row tall"><div class="grow"><div>Devices on plain sockets</div><div class="sub">On the battery line but on no smart device: a fridge, routers, a camera. Each counts as always on, at its average draw, and comes out of “Not accounted for”. Give watts, or the energy from its label (a fridge’s energy sticker says kWh a year). Battery sensors take nothing from it; leave them out.</div></div></div>`;
     const rows = list.map((m, i) => `<div class="row tall mdev">
       <input class="inp" data-field="manual:${i}:name" value="${esc(m.name)}" placeholder="Name" aria-label="Device name">
       <input class="inp" data-field="manual:${i}:area" value="${esc(m.area || "")}" placeholder="Room (optional)" aria-label="${esc(m.name || "Device")}, room">
       ${this._num(`manual:${i}:value`, m.value, { step: 1, min: 0, max: MAX[m.unit] || 3000, unit: "", aria: `${m.name || "Device"}, ${m.unit === "w" ? "watts" : "energy"}` })}
-      <select class="inp" data-field="manual:${i}:unit" aria-label="${esc(m.name || "Device")}, unit">${UNITS.map(([k, l]) => `<option value="${k}"${m.unit === k ? " selected" : ""}>${l}</option>`).join("")}</select>
+      ${this._dd(`manual:${i}:unit`, UNITS, m.unit, { aria: `${m.name || "Device"}, unit` })}
       <span class="small">${m.unit === "w" ? "" : `≈${avg(m)} W`}</span>
       <button type="button" class="btn sm quiet" data-act="manual-rm" data-v="${i}" aria-label="Remove ${esc(m.name || "this device")}">Remove</button></div>`).join("");
-    return `${head}${rows}<div class="row">${ferrHtml(this._fieldErrFor("manual_devices"))}<span class="grow"></span><button type="button" class="btn sm" data-act="manual-add">Add a device</button></div>`;
-  }
-
-  /** What's drawing settings: a typical draw for each device on the battery line with no meter. */
-  _typicalRows(d) {
-    const list = this._data?.drawing?.unmetered || [];
-    const head = `<div class="row tall"><div class="grow"><div>Typical draw of devices with no meter</div><div class="sub">These are on the battery line but nothing measures them. A number here shows on the tab, marked typical, until an outage teaches the real draw, which then wins. Leave empty if you don’t know.</div></div></div>`;
-    if (!list.length) return `${head}<div class="row"><div class="grow small">None known yet: the battery line is worked out three minutes into the next outage.</div></div>`;
-    const typ = d.typical_w || {};
-    return head + list.map((x) => `<div class="row tall"><div class="grow"><div>${esc(x.name)}</div><div class="sub">${esc([x.area,
-      x.learned_w != null ? `learned ≈${x.learned_w} W in ${plural(x.outages || 1, "outage", "outages")}, used instead` : null].filter(Boolean).join(" · "))}</div></div>
-      ${this._num(`typical_w:${x.id}`, typ[x.id], { min: 0, max: 3000, unit: "W", aria: `${x.name}, typical draw in watts`, nullable: true, placeholder: "?" })}</div>`).join("");
+    const none = list.length ? "" : `<div class="row"><div class="grow small">A fridge, routers, a camera: on the battery line but on no smart device. Give watts, or the energy from its label (a fridge’s sticker says kWh a year).</div></div>`;
+    return `${none}${rows}<div class="row">${ferrHtml(this._fieldErrFor("manual_devices"))}<span class="grow"></span><button type="button" class="btn sm" data-act="manual-add">Add a device</button></div>`;
   }
 
   _num(field, value, { step = 1, min = null, max = null, unit = "", aria = "", nullable = false, placeholder = "" } = {}) {
@@ -3573,7 +3794,7 @@ class BackupPowerPage extends HTMLElement {
       this._field("Wait for an answer", this._num("off_answer_min", d.off_answer_min, { min: 1, max: 240, unit: "min", aria: "Wait for an answer, outage didn’t come" }))}${
       this._field("If nobody answers", this._seg("off_answer", d.off_answer, "If nobody answers, outage didn’t come"))}</div></div></section>`);
     sec.push(`<section><div class="sl">What’s drawing <span class="est">— the tab’s table while the battery carries the house</span></div><div class="band">
-      <div class="form">${this._field("Show devices that draw at least", this._num("drawing_min_w", d.drawing_min_w, { step: 5, min: 0, max: 500, unit: "W", aria: "Show devices that draw at least, watts" }), "Smaller ones fold into one line under the table, with Show all. “Not accounted for” always shows.")}</div>${this._typicalRows(d)}${this._manualRows(d)}</div></section>`);
+      <div class="row tall"><div class="grow"><div>Devices and their draws are set on the What’s drawing tab</div><div class="sub">Typical draws, LED figures, devices on plain sockets and hidden devices all moved there. The “Show devices that draw at least 20 W” setting is gone: every draw shows.</div></div><button type="button" class="btn sm" data-act="dw-goto" data-v="">Open Devices</button></div></div></section>`);
     // Who is asked
     const phones = [...(this._settings?.phones || []), ...(d.phones || [])].filter((x, i, a) => a.indexOf(x) === i);
     const have = new Set(d.phones || []);

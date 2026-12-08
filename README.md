@@ -137,15 +137,29 @@ smart switch). Nothing to pick: a device counts as on the reserve line when it
 stays reachable while the grid is off. Three minutes into an outage the list is
 worked out and remembered, and each outage corrects it.
 
-A device with its own power sensor shows what it measures. One without (a TV,
-an LED strip) shows "?" until it switches on or off during an outage while the
-rest stays put; the jump in the battery's output is then its draw, averaged
-over the last few.
+Every draw shows, however small. A device with its own power sensor shows what
+it measures. One without (a TV, an LED strip, a valve switch) shows the figures
+set for it on the tab's **Devices** view: a draw when on and one when off. A
+Zigbee LED controller stays on its network with the light off, so it always
+takes a little. A dimmable light's "when on" is at full brightness and counts
+at the brightness it has now, plus its "when off". Figures can be set once for
+a model (every Gledopto controller, say) and per device over that. With no
+"when on" set, a draw learned in an outage stands in: the jump in the battery's
+output when the device switched while the rest stayed put, scaled to full
+brightness for a dimmed light. A device with no number at all isn't a row; it
+is named under "not accounted for". Controllers of one model that are off show
+as one row, opened with the arrow.
 
-With the grid on, the tab lists the devices known to be on the battery line
-and what they draw now. Settings › What's drawing sets the smallest draw listed
-during an outage (20 W by default); smaller ones fold into one line with Show
-all.
+The same TV kept by several integrations (Google Cast, Android TV Remote,
+Sony Bravia, DLNA) is one device: entries with the same name in the same room,
+or with a network address in common, are joined. Any device can be hidden from
+the tab (⋯ on its row, or the eye on Devices); its draw then stays in "not
+accounted for". Zigbee2MQTT's own bridge is left out without asking.
+
+Devices on plain sockets of the battery line (a fridge, routers, a camera) are
+added by hand on Devices, each with watts or the energy from its label, and
+count as always on. With the grid on, the tab lists what the battery line draws
+now and what would move to the battery if the power went.
 
 ## When the schedule changes
 

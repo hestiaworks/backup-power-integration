@@ -65,13 +65,18 @@ def test_fonts_are_the_shared_ones():
             assert (ROOT / "frontend/fonts" / n).read_bytes() == (ufh / n).read_bytes(), n
 
 
-def test_what_s_drawing_shows_typical_draws_and_settings_asks_for_them():
-    """0.4.7: a device with no meter can have a typical draw, typed in Settings; the tab says so."""
+def test_what_s_drawing_sets_draws_on_its_devices_view():
+    """0.5.0: every draw shows (no 20 W limit, no "?" rows); draws on and off, per device and per
+    model, devices on plain sockets and hidden devices are set on the tab's Devices view; Settings
+    points there."""
     from pathlib import Path
     js = (Path(__file__).parent.parent / "custom_components/backup_power/frontend/backup-power-page.js").read_text()
-    for here in ('r.kind === "typical"', "typical, from Settings", "Typical draw of devices with no meter",
-                 'typical_w:${', 'key.startsWith("typical_w:")', "data-nullable"):
+    for here in ('data-act="dw-view"', "Devices · ${n}", "Set once for a model", "At full brightness", "dw:on:${x.id}",
+                 "dwm:off:${m.key}", 'data-act="dw-hide"', 'data-act="dw-show"', "Left out automatically", "Hide from What’s drawing",
+                 "Set their draws", "Open Devices", "this._dd(`manual:${i}:unit`", "data-nullable", "Not listed:"):
         assert here in js, here
+    for gone in ("typical_w", "drawing_min_w", "draw-all", "Show all", "<select"):
+        assert gone not in js, gone
 
 
 def test_the_next_check_and_a_grid_still_being_read_after_a_restart():
@@ -84,11 +89,12 @@ def test_the_next_check_and_a_grid_still_being_read_after_a_restart():
     assert "next check ${this._hm(fetched + (s.refresh_min ?? 30) * 60)}" not in js
 
 
-def test_devices_added_by_hand_show_on_the_tab_and_are_edited_in_settings():
-    """0.4.9: devices on plain sockets of the battery line, with a W or a monthly or yearly energy."""
+def test_devices_added_by_hand_show_on_the_tab_and_are_edited_on_devices():
+    """0.4.9: devices on plain sockets of the battery line, with a W or a monthly or yearly energy
+    (edited on What's drawing › Devices since 0.5.0; the row's text comes from drawing.py)."""
     from pathlib import Path
     js = (Path(__file__).parent.parent / "custom_components/backup_power/frontend/backup-power-page.js").read_text()
-    for here in ('r.kind === "manual"', "your estimate", "Devices on plain sockets", 'data-act="manual-add"',
+    for here in ('r.id.startsWith("manual:")', "On plain sockets", 'data-act="manual-add"',
                  'data-act="manual-rm"', 'key.startsWith("manual:")', "kwh_year", "Name each device", "t.over"):
         assert here in js, here
 

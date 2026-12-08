@@ -25,7 +25,7 @@ def dev(i, w=None, on=False, reachable=True, metered=None, name=None):
 def test_early_in_an_outage_only_known_devices_show():
     k = Knowledge({"reserve": {"boiler": "x"}})
     devs = [dev("boiler", 46), dev("washer", 500)]  # the washer's last report, still shown as reachable
-    t = k.table(at(60), T0, devs, 600, 20)
+    t = k.table(at(60), T0, devs, 600)
     assert [r["id"] for r in t["rows"]] == ["boiler"] and not t["settled"]
 
 
@@ -39,22 +39,121 @@ def test_three_minutes_in_reachable_is_reserve_and_gone_is_grid_only():
     assert "washer" in k.reserve and "washer" not in k.grid_only
 
 
-def test_table_sorts_folds_and_leaves_the_rest_unaccounted():
-    k = Knowledge({"reserve": {i: "x" for i in "abcdef"}, "learned": {"e": {"w": 85.4, "n": 2}}})
+def test_every_draw_shows_however_small_and_ones_with_no_number_are_named():
+    """0.5.0: no "draw at least 20 W" any more, and no "?" rows: a device on with no figure is named
+    under Not accounted for instead."""
+    k = Knowledge({"reserve": {i: "x" for i in "abcdefg"}, "learned": {"e": {"w": 85.4, "n": 2}}})
     devs = [dev("a", 46), dev("b", 41), dev("c", 4), dev("d", 0.2), dev("e", None, on=True, metered=False),
-            dev("f", None, on=True, metered=False), dev("g", None, on=False, metered=False)]
-    t = k.table(at(30), T0, devs, 472, 20)
+            dev("f", None, on=True, metered=False, name="Homepod"), dev("g", None, on=False, metered=False)]
+    t = k.table(at(30), T0, devs, 472)
     assert [(r["id"], r["w"], r["kind"]) for r in t["rows"]] == [
-        ("e", 85, "learned"), ("a", 46, "measured"), ("b", 41, "measured"), ("f", None, "unknown")]
-    assert [r["id"] for r in t["small"]] == ["c"] and t["small_w"] == 4
-    assert t["known_w"] == 85 + 46 + 41 + 4
-    assert t["other_w"] == 472 - 176 and t["total_w"] == 472
+        ("e", 85.4, "learned"), ("a", 46, "measured"), ("b", 41, "measured"), ("c", 4, "measured")]
+    assert t["no_draw"] == ["Homepod"] and "small" not in t and "min_w" not in t
+    assert t["known_w"] == 176 and t["other_w"] == 472 - 176 and t["total_w"] == 472
+    assert t["rows"][0]["how"] == "learned in 2 outages"
 
 
 def test_known_above_the_battery_total_never_goes_negative():
     k = Knowledge({"reserve": {"a": "x"}})
-    assert k.table(at(30), T0, [dev("a", 80)], 60, 20)["other_w"] == 0
-    assert k.table(at(30), T0, [dev("a", 80)], None, 20)["other_w"] is None
+    assert k.table(at(30), T0, [dev("a", 80)], 60)["other_w"] == 0
+    assert k.table(at(30), T0, [dev("a", 80)], None)["other_w"] is None
+
+
+def test_the_owner_s_figure_wins_then_what_an_outage_taught_then_the_model_s():
+    k = Knowledge({"reserve": {"tv": "x", "pod": "x", "valve": "x"},
+                   "learned": {"tv": {"w": 85.2, "n": 2}, "pod": {"w": 4.0, "n": 1}}})
+    valve = Dev("valve", "Valve", "Bedroom", True, False, None, True, model="SONOFF|ZBMINIR2", model_name="SONOFF ZBMINIR2")
+    devs = [dev("tv", None, on=True, metered=False), dev("pod", None, on=True, metered=False), valve]
+    draws = {"tv": {"on": 60, "off": None}, "pod": {"on": None, "off": 1}}
+    models = {"SONOFF|ZBMINIR2": {"on": 3, "off": 0.3}}
+    rows = {r["id"]: r for r in k.table(at(300), T0, devs, 200, draws, models)["rows"]}
+    assert (rows["tv"]["w"], rows["tv"]["how"]) == (60, "your figure when on")
+    assert (rows["pod"]["w"], rows["pod"]["how"]) == (5.0, "learned in 1 outage")  # the jump, on top of its 1 W off
+    assert (rows["valve"]["w"], rows["valve"]["how"]) == (3, "the model’s figure when on")
+
+
+def test_a_dimmable_light_counts_at_the_brightness_it_has_plus_its_controller():
+    led = Dev("led", "Living Room Led", "Living Room", True, False, None, True, model="Gledopto|W",
+              model_name="Gledopto W", dimmable=True, level=0.6)
+    k = Knowledge({"reserve": {"led": "x"}})
+    t = k.table(at(300), T0, [led], 100, {"led": {"on": 24}}, {"Gledopto|W": {"off": 0.5}})
+    r = t["rows"][0]
+    assert (r["w"], r["how"], r["sub"], r["state"]) == (14.9, "24 W at full × 60 % + 0.5 W off", "dimmable · at 60 %", "On · 60 %")
+
+
+def test_controllers_of_one_model_that_are_off_are_one_row():
+    def led(i, room, on=False):
+        return Dev(i, f"{room} Led", room, True, False, None, on, model="Gledopto|W", model_name="Gledopto W",
+                   dimmable=True, level=1.0 if on else None)
+
+    devs = [led("a", "Kitchen"), led("b", "Bedroom"), led("c", "Office"), led("d", "Toilet")]
+    k = Knowledge({"reserve": {i: "x" for i in "abcd"}})
+    t = k.table(at(300), T0, devs, 100, {"d": {"off": 0.8}}, {"Gledopto|W": {"off": 0.5}})
+    rows = {r["id"]: r for r in t["rows"]}
+    g = rows["model:Gledopto|W"]
+    assert (g["name"], g["w"], g["area"], g["members"]) == ("Gledopto W · 3", 1.5, "3 rooms", ["Bedroom Led", "Kitchen Led", "Office Led"])
+    assert g["how"] == "0.5 W each, set once for the model" and g["sub"] == "off, on standby"
+    assert (rows["d"]["w"], rows["d"]["how"]) == (0.8, "your figure when off")  # its own figure: a row of its own
+    assert t["known_w"] == 2
+
+
+def test_a_hidden_device_never_shows_and_its_draw_stays_unaccounted():
+    k = Knowledge({"reserve": {"a": "x", "b": "x"}})
+    tv = Dev("a", "Sony", "Bedroom", True, False, None, True, ids=("a", "z"))
+    t = k.table(at(300), T0, [tv, dev("b", None, on=True, metered=False)], 100, {}, {}, None, ["z", "b"])
+    assert t["rows"] == [] and t["no_draw"] == [] and t["other_w"] == 100
+
+
+def test_the_same_tv_kept_by_several_integrations_is_one_device():
+    """7 Dec 2026: the Living Room TV showed twice (Google Cast and Android TV Remote), Bedroom TV
+    too, and the Bravia integration's entry under the TV's model name."""
+    from custom_components.backup_power.drawing import join
+
+    cast = Dev("c", "Living Room TV", None, True, False, None, True, kind="Player", sources=("Google Cast",))
+    remote = Dev("r", "Living Room TV", "Living Room", True, False, None, False, kind="TV",
+                 sources=("Android TV Remote",), macs=("02:00:5e:00:00:0d",))
+    dlna = Dev("d", "Living Room TV", "Living Room", True, False, None, False, sources=("DLNA",), macs=("02:00:5e:00:00:0c",))
+    bravia = Dev("b", "BRAVIA KD-75X75WL", "Living Room", True, False, None, False, kind="TV",
+                 sources=("Sony Bravia",), macs=("02:00:5e:00:00:0c",))
+    got = {d.id: d for d in join([cast, remote, dlna, bravia])}
+    assert set(got) == {"b"}
+    tv = got["b"]
+    assert (tv.name, tv.area, tv.on, tv.kind, tv.all_ids) == ("Living Room TV", "Living Room", True, "TV", ("b", "c", "d", "r"))
+    assert tv.sources == ("Android TV Remote", "DLNA", "Google Cast", "Sony Bravia (BRAVIA KD-75X75WL)")
+
+
+def test_namesakes_in_two_rooms_stay_two_even_with_one_given_no_room():
+    from custom_components.backup_power.drawing import join
+
+    a = Dev("a", "TV", "Bedroom", True, False, None, False)
+    b = Dev("b", "TV", "Office", True, False, None, False)
+    c = Dev("c", "TV", None, True, False, None, False)
+    assert len(join([a, b, c])) == 3
+    assert len(join([a, Dev("d", "TV", "Bedroom", True, False, None, False)])) == 1
+
+
+def test_a_joined_device_keeps_what_was_known_under_any_of_its_entries():
+    k = Knowledge({"reserve": {"r": "x"}, "learned": {"c": {"w": 90.0, "n": 3}}})
+    tv = Dev("b", "Living Room TV", "Living Room", True, False, None, True, ids=("b", "c", "r"))
+    t = k.table(at(30), T0, [tv], 200)
+    assert (t["rows"][0]["id"], t["rows"][0]["w"]) == ("b", 90.0)
+    assert k.reserve == {"b": "x"} and k.learned == {"b": {"w": 90.0, "n": 3}}
+
+
+def test_a_dimmed_light_teaches_its_draw_at_full_brightness():
+    def led(on, level=None):
+        return Dev("led", "Led", "Room", True, False, None, on, dimmable=True, level=level)
+
+    k = Knowledge()
+    k.observe(at(200), T0, [led(False)], 300)
+    k.observe(at(205), T0, [led(True, 0.5)], 300)
+    k.observe(at(221), T0, [led(True, 0.5)], 310)
+    assert k.learned["led"] == {"w": 20.0, "n": 1}
+    # turned off from 25 %: scaled by the brightness it had
+    k.observe(at(300), T0, [led(True, 0.25)], 305)
+    k.observe(at(305), T0, [led(False)], 305)
+    k.observe(at(321), T0, [led(False)], 300)
+    assert k.learned["led"] == {"w": 20.0, "n": 2}
 
 
 def test_a_switch_with_the_rest_quiet_teaches_its_draw():
@@ -128,8 +227,25 @@ async def test_gather_reads_devices_from_the_registries(hass):
     only_cfg = device("cfg", "Settings only")
     entity("switch", "cfg1", only_cfg, "switch.child_lock", "on", entity_category=er.EntityCategory.CONFIG)
 
-    got = {d.name: d for d in gather(hass, {"switch.battery_ac"})}
-    assert set(got) == {"Kitchen lights", "Bedroom TV", "Washer outlet"}
+    led = device("led", "Kitchen Led", manufacturer="Gledopto", model="Zigbee LED Controller W (pro)")
+    entity("light", "led1", led, "light.kitchen_led", "on", attrs={"supported_color_modes": ["brightness"], "brightness": 153})
+    bridge = device("z2m", "Zigbee2MQTT Bridge", manufacturer="Zigbee2MQTT", model="Bridge")
+    entity("switch", "z2m1", bridge, "switch.zigbee2mqtt_bridge_permit_join", "off")
+    bravia = device("bravia", "Sony KD-55X81J", manufacturer="Sony", model="KD-55X81J",
+                    connections={(dr.CONNECTION_NETWORK_MAC, "02:00:5e:00:00:8b")})
+    entity("media_player", "br1", bravia, "media_player.sony_kd_55x81j", "off")
+    dlna = device("dlna", "Bedroom TV")
+    entity("media_player", "dl1", dlna, "media_player.bedroom_tv_dlna", "idle", original_device_class="tv")
+
+    left: list = []
+    got = {d.name: d for d in gather(hass, {"switch.battery_ac"}, left)}
+    assert set(got) == {"Kitchen lights", "Bedroom TV", "Washer outlet", "Kitchen Led", "Sony KD-55X81J"}
+    assert got["Sony KD-55X81J"].macs == ("02:00:5e:00:00:8b",)
+    assert left == [{"name": "Zigbee2MQTT Bridge", "why": "Zigbee2MQTT’s own entry, not a device on a socket"}]
+    led = got["Kitchen Led"]
+    assert (led.dimmable, led.level, led.kind, led.model, led.model_name) == (
+        True, 0.6, "Dimmable light", "Gledopto|Zigbee LED Controller W (pro)", "Gledopto Zigbee LED Controller W (pro)")
+    assert len(got["Bedroom TV"].all_ids) == 2 and got["Bedroom TV"].kind == "TV"  # its own and the DLNA one, by name
     k = got["Kitchen lights"]
     assert (k.area, k.metered, k.w, k.on, k.reachable) == ("Kitchen", True, 32.0, True, True)
     t = got["Bedroom TV"]
@@ -146,37 +262,53 @@ async def test_the_tab_gets_the_table_on_battery_and_the_known_list_otherwise(ha
     house(hass, ac="on")
     _, c = await start(hass, freezer)
     await advance(hass, freezer, 150)
-    assert c.data["drawing"] == {"mode": "idle", "rows": [], "on_w": 0, "learned_at": None, "unmetered": []}
+    assert c.data["drawing"] == {"mode": "idle", "rows": [], "on_w": 0, "learned_at": None, "no_draw": [], "quiet": 0,
+                                 "devices": [], "models": [], "left_out": []}
     hass.states.async_set(GRID, "unavailable")
     hass.states.async_set("sensor.battery_out", "469", {"unit_of_measurement": "W"})
     await advance(hass, freezer, 45)
     assert c.reading.state == "lost"
     t = c.data["drawing"]
-    assert t["mode"] == "outage" and t["total_w"] == 469 and t["other_w"] == 469 and t["min_w"] == 20
-    assert await c.save_settings({"drawing_min_w": 30}) == {}
+    assert t["mode"] == "outage" and t["total_w"] == 469 and t["other_w"] == 469 and t["devices"] == []
+    assert await c.save_settings({"manual_devices": [{"id": "m", "name": "Fridge", "area": None, "value": 30, "unit": "w"}]}) == {}
     await advance(hass, freezer, 15)
-    assert c.data["drawing"]["min_w"] == 30
-    assert await c.save_settings({"drawing_min_w": 501}) != {}
+    assert c.data["drawing"]["known_w"] == 30
     hass.states.async_set(AC, "off")
     await advance(hass, freezer, 15)
     assert c.data["drawing"]["mode"] == "idle"  # AC off: the battery carries nothing
 
 
-def test_idle_lists_the_known_battery_line():
+def test_idle_lists_what_the_battery_line_draws_now():
     from custom_components.backup_power.drawing import idle
 
-    k = Knowledge({"reserve": {"a": "2026-12-03T14:40:00+00:00", "b": "x", "c": "x", "d": "x"},
+    k = Knowledge({"reserve": {"a": "2026-12-03T14:40:00+00:00", "b": "x", "c": "x", "d": "x", "f": "x", "g": "x"},
                    "learned": {"b": {"w": 85.2, "n": 2}}})
-    devs = [dev("a", 46), dev("b", None, on=False, metered=False), dev("c", None, on=True, metered=False),
-            dev("d", None, metered=True, reachable=False), dev("e", 300)]
-    got = idle(k, devs)
-    rows = {r["id"]: r for r in got["rows"]}
-    assert set(rows) == {"a", "b", "c", "d"}  # e isn't on the battery line
-    assert (rows["a"]["state"], rows["a"]["w"], rows["a"]["kind"]) == ("on", 46, "measured")
-    assert (rows["b"]["state"], rows["b"]["w"], rows["b"]["learned_w"], rows["b"]["outages"]) == ("off", None, 85, 2)
-    assert (rows["c"]["state"], rows["c"]["w"], rows["c"]["kind"]) == ("on", None, "unknown")
-    assert rows["d"]["w"] is None
-    assert got["on_w"] == 46 and got["rows"][0]["id"] == "a"
+    devs = [dev("a", 46), dev("b", None, on=False, metered=False), dev("c", None, on=True, metered=False, name="Pod"),
+            dev("d", None, metered=True, reachable=False), dev("e", 300), dev("f", 0),
+            dev("g", None, on=False, metered=False)]
+    got = idle(k, devs, {"g": {"off": 0.5}})
+    assert [(r["id"], r["w"], r["state"], r["how"]) for r in got["rows"]] == [
+        ("a", 46, "On", "measured"), ("g", 0.5, "Off", "your figure when off")]  # e isn't on the battery line
+    assert got["no_draw"] == ["Pod"] and got["quiet"] == 2  # b off with nothing set, f measuring 0 W
+    assert got["on_w"] == 46 and got["learned_at"] == "x"
+
+
+def test_the_devices_view_lists_the_battery_line_and_shared_models():
+    from custom_components.backup_power.drawing import devices
+
+    def led(i, room):
+        return Dev(i, f"{room} Led", room, True, False, None, False, model="Gledopto|W", model_name="Gledopto W", dimmable=True)
+
+    k = Knowledge({"reserve": {"a": "x", "b": "x", "m": "x", "t": "x"}, "learned": {"a": {"w": 23.0, "n": 2}}})
+    tv = Dev("t", "TV", "Living Room", True, False, None, True, kind="TV", ids=("t", "u"), sources=("Google Cast", "DLNA"))
+    got = devices(k, [led("a", "Kitchen"), led("b", "Office"), dev("m", 40), tv, dev("x", 5)])
+    assert [d["id"] for d in got["devices"]] == ["a", "t", "b", "m"]  # by room, then name; x isn't on the line
+    a = got["devices"][0]
+    assert (a["dimmable"], a["learned_w"], a["outages"], a["model"]) == (True, 23.0, 2, "Gledopto|W")
+    t = got["devices"][1]
+    assert (t["ids"], t["sources"], t["kind"]) == (["t", "u"], ["Google Cast", "DLNA"], "TV")
+    assert got["models"] == [{"key": "Gledopto|W", "name": "Gledopto W", "n": 2, "dimmable": True,
+                              "names": ["Kitchen Led", "Office Led"]}]
 
 
 async def test_only_electrical_meters_count_and_our_own_software_devices_are_left_out(hass):
@@ -220,41 +352,23 @@ async def test_only_electrical_meters_count_and_our_own_software_devices_are_lef
     assert (got["Lamp"].metered, got["Lamp"].w, got["Lamp"].on) == (False, None, True)
 
 
-def test_a_typical_draw_stands_in_until_an_outage_teaches_one():
-    k = Knowledge({"reserve": {"pod": "x", "tv": "x", "fan": "x"}, "learned": {"tv": {"w": 85.2, "n": 2}}})
-    devs = [dev("pod", None, on=True, metered=False), dev("tv", None, on=True, metered=False),
-            dev("fan", None, on=True, metered=False)]
-    t = k.table(at(300), T0, devs, 200, 0, {"pod": 3, "tv": 60})
-    rows = {r["id"]: r for r in t["rows"] + t["small"]}
-    assert (rows["pod"]["w"], rows["pod"]["kind"]) == (3, "typical")
-    assert (rows["tv"]["w"], rows["tv"]["kind"]) == (85, "learned")  # what an outage taught wins
-    assert (rows["fan"]["w"], rows["fan"]["kind"]) == (None, "unknown")
-    assert t["known_w"] == 88 and t["other_w"] == 112
-
-
-def test_idle_uses_typical_draws_and_lists_the_devices_with_no_meter():
-    from custom_components.backup_power.drawing import idle
-
-    k = Knowledge({"reserve": {"pod": "x", "tv": "x", "plug": "x"}, "learned": {"tv": {"w": 85.2, "n": 2}}})
-    devs = [dev("pod", None, on=True, metered=False), dev("tv", None, on=False, metered=False), dev("plug", 12)]
-    got = idle(k, devs, {"pod": 3})
-    rows = {r["id"]: r for r in got["rows"]}
-    assert (rows["pod"]["w"], rows["pod"]["kind"]) == (3, "typical")
-    assert got["unmetered"] == [{"id": "pod", "name": "pod", "area": "Room", "learned_w": None, "outages": None},
-                                {"id": "tv", "name": "tv", "area": "Room", "learned_w": 85, "outages": 2}]
-
-
-async def test_typical_draws_are_a_setting_checked_before_saving(hass, hass_storage, at_t0, notify):
+async def test_draws_models_and_hidden_are_settings_checked_before_saving(hass, hass_storage, at_t0, notify):
     from .test_coordinator import house, start, storage
 
     storage(hass_storage, {})
     house(hass, ac="on")
     _, c = await start(hass, at_t0)
-    assert c.settings["typical_w"] == {}
-    assert await c.save_settings({"typical_w": {"pod": 3, "tv": 60.5}}) == {}
-    assert c.settings["typical_w"] == {"pod": 3, "tv": 60.5}
-    for bad in ({"pod": -1}, {"pod": 3001}, {"pod": "3"}, {"pod": True}, ["pod"], {"": 3}):
-        assert await c.save_settings({"typical_w": bad}) == {"typical_w": "invalid:typical_w"}, bad
+    assert (c.settings["draws"], c.settings["model_draws"], c.settings["hidden"]) == ({}, {}, [])
+    assert "typical_w" not in c.settings and "drawing_min_w" not in c.settings
+    good = {"draws": {"pod": {"on": 3, "off": None}, "led": {"on": 24.5, "off": 0.5}},
+            "model_draws": {"Gledopto|W": {"on": None, "off": 0.5}}, "hidden": ["tv2"]}
+    assert await c.save_settings(good) == {}
+    assert c.settings["draws"]["led"] == {"on": 24.5, "off": 0.5} and c.settings["hidden"] == ["tv2"]
+    for key, bad in (("draws", {"pod": {"on": -1}}), ("draws", {"pod": {"on": 3001}}), ("draws", {"pod": {"on": "3"}}),
+                     ("draws", {"pod": {"on": True}}), ("draws", {"pod": 3}), ("draws", {"": {"on": 1}}),
+                     ("draws", {"pod": {"watts": 1}}), ("model_draws", {"x": {"off": -0.1}}), ("model_draws", []),
+                     ("hidden", "tv2"), ("hidden", [""]), ("hidden", ["a", "a"]), ("hidden", [3])):
+        assert await c.save_settings({key: bad}) == {key: f"invalid:{key}"}, (key, bad)
 
 
 # 0.4.9: devices on plain sockets of the battery line, added by hand (a fridge, routers, a camera).
@@ -273,25 +387,25 @@ MANUAL = [{"id": "m1", "name": "Fridge", "area": "Kitchen", "value": 250, "unit"
 
 def test_manual_devices_come_out_of_not_accounted_for():
     k = Knowledge({"reserve": {"plug": "x"}})
-    t = k.table(at(300), T0, [dev("plug", 40)], 200, 20, {}, MANUAL)
-    rows = {r["name"]: r for r in t["rows"] + t["small"]}
-    assert (rows["Fridge"]["w"], rows["Fridge"]["kind"], rows["Fridge"]["area"]) == (29, "manual", "Kitchen")
+    t = k.table(at(300), T0, [dev("plug", 40)], 200, {}, {}, MANUAL)
+    rows = {r["name"]: r for r in t["rows"]}
+    assert (rows["Fridge"]["w"], rows["Fridge"]["kind"], rows["Fridge"]["area"]) == (28.5, "manual", "Kitchen")
     assert (rows["Routers"]["w"], rows["Routers"]["kind"]) == (15, "manual")
     assert t["known_w"] == 84 and t["other_w"] == 116
 
 
 def test_manual_devices_never_push_not_accounted_for_below_zero():
     k = Knowledge({})
-    t = k.table(at(300), T0, [], 30, 20, {}, MANUAL)
+    t = k.table(at(300), T0, [], 30, {}, {}, MANUAL)
     assert t["other_w"] == 0 and t["known_w"] == 44 and t["over"] is True
 
 
 def test_idle_lists_manual_devices_as_on():
     from custom_components.backup_power.drawing import idle
 
-    got = idle(Knowledge({}), [], {}, MANUAL)
+    got = idle(Knowledge({}), [], {}, {}, MANUAL)
     rows = {r["name"]: r for r in got["rows"]}
-    assert (rows["Fridge"]["state"], rows["Fridge"]["w"], rows["Fridge"]["kind"]) == ("on", 29, "manual")
+    assert (rows["Fridge"]["state"], rows["Fridge"]["w"], rows["Fridge"]["kind"]) == ("Always on", 28.5, "manual")
     assert got["on_w"] == 44
 
 

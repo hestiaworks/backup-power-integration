@@ -186,7 +186,7 @@ async def test_the_old_show_on_now_switch_is_dropped(hass, hass_storage):
     }
     store = BackupPowerStore(hass)
     await store.async_load()
-    assert "drawing_show" not in store.settings and store.settings["drawing_min_w"] == 40
+    assert "drawing_show" not in store.settings and "drawing_min_w" not in store.settings
     assert store.settings["quick_check"] is True and store.settings["quick_every_s"] == 30
     assert store.settings["quick_on_draw"] is True and store.settings["quick_draw_w"] == 30
 
@@ -216,3 +216,17 @@ async def test_when_the_power_comes_back_defaults_and_the_old_switch_carried_ove
     store = BackupPowerStore(hass)
     await store.async_load()
     assert store.settings["back_answer"] == "off"
+
+
+async def test_typical_draws_become_draws_when_on_and_the_20_w_limit_goes(hass, hass_storage):
+    # 0.5.0: every draw shows; a typical draw is the device's figure when on.
+    hass_storage["backup_power"] = {
+        "version": 1, "key": "backup_power",
+        "data": {"settings": {"drawing_min_w": 20, "typical_w": {"pod": 3, "tv": 60.5}}},
+    }
+    store = BackupPowerStore(hass)
+    await store.async_load()
+    s = store.settings
+    assert "typical_w" not in s and "drawing_min_w" not in s
+    assert s["draws"] == {"pod": {"on": 3, "off": None}, "tv": {"on": 60.5, "off": None}}
+    assert (s["model_draws"], s["hidden"]) == ({}, [])

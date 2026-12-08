@@ -20,7 +20,7 @@ _RANGES: dict[str, tuple[float, float]] = {
     "charge_start_below": (0, 100), "charge_stop_at": (0, 100), "topup_hours": (0, 24),
     "battery_hot_c": (-40, 100), "battery_cold_c": (-40, 100), "battery_health_pct": (0, 100),
     "near_removed_every_min": (1, 60), "doubt_min": (1, 60), "timer_reset_min": (5, 720),
-    "drawing_min_w": (0, 500), "quick_every_s": (10, 300), "quick_draw_w": (10, 500), "command_verify_s": (1, 60), "command_tries": (1, 5),  # at most ~10 min under the pass lock
+    "quick_every_s": (10, 300), "quick_draw_w": (10, 500), "command_verify_s": (1, 60), "command_tries": (1, 5),  # at most ~10 min under the pass lock
 }
 _BOOLS = ("use_schedule", "back_ask", "ask_ha", "ask_panels", "ask_keep", "manage_charging", "quick_check", "quick_on_draw",
           "near_checks", "cloud_recheck", "timer_reset")
@@ -57,6 +57,18 @@ def _manual_ok(v: Any) -> bool:
     return True
 
 
+def _draws_ok(v: Any) -> bool:
+    """What's drawing: id (a device's, or a model's) → {"on": W or None, "off": W or None}."""
+    return isinstance(v, dict) and len(v) <= 300 and all(
+        isinstance(k, str) and 0 < len(k) <= 200 and isinstance(f, dict) and set(f) <= {"on", "off"}
+        and all(x is None or _number(x, 0, 3000) for x in f.values()) for k, f in v.items())
+
+
+def _hidden_ok(v: Any) -> bool:
+    return isinstance(v, list) and len(v) <= 300 and len(set(map(str, v))) == len(v) and all(
+        isinstance(x, str) and 0 < len(x) <= 200 for x in v)
+
+
 def validate_settings(hass: HomeAssistant, s: dict[str, Any], changed) -> dict[str, str]:
     known = default_settings()
     reg = er.async_get(hass)
@@ -82,10 +94,11 @@ def validate_settings(hass: HomeAssistant, s: dict[str, Any], changed) -> dict[s
         elif key == "manual_devices":
             if not _manual_ok(v):
                 bad(key)
-        elif key == "typical_w":
-            # What's drawing: device registry id → the typical W of a device with no meter.
-            if not isinstance(v, dict) or len(v) > 200 or not all(
-                    isinstance(d, str) and d and _number(w, 0, 3000) for d, w in v.items()):
+        elif key in ("draws", "model_draws"):
+            if not _draws_ok(v):
+                bad(key)
+        elif key == "hidden":
+            if not _hidden_ok(v):
                 bad(key)
         elif key == "phone_alert":
             if v not in PHONE_ALERTS:

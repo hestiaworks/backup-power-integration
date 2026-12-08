@@ -1,7 +1,7 @@
 """Names and defaults for Backup power."""
 
 DOMAIN = "backup_power"
-VERSION = "0.4.12"
+VERSION = "0.5.0"
 
 # The sidebar page.
 PAGE_COMPONENT = "backup-power-page"
@@ -52,8 +52,6 @@ DEFAULT_BATTERY_HOT_C = 45
 DEFAULT_BATTERY_COLD_C = 0
 DEFAULT_BATTERY_HEALTH_PCT = 80
 
-DEFAULT_DRAWING_MIN_W = 20  # What's drawing: devices drawing less fold into one line
-DEFAULT_TYPICAL_W: dict = {}  # What's drawing: device id → typical W of a device with no meter
 
 DEFAULT_QUICK_CHECK = True  # ask the grid plug directly through Zigbee2MQTT (quickcheck.py)
 DEFAULT_QUICK_EVERY_S = 30  # while the battery's AC is on

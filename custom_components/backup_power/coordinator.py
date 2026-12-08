@@ -36,7 +36,7 @@ from homeassistant.util import dt as dt_util
 from . import battery, energy
 from .asking import CLOSE_TITLE, TEST_NOTIFICATION, AskTargets, Asker, panel_devices
 from .charging import ChargeSettings, Charging
-from .drawing import Knowledge, gather, idle, unmetered
+from .drawing import Knowledge, devices, gather, idle
 from .flow import (
     AcAlreadyOff, AcOff, AcOn, Ask, CloseQuestion, FireEvent, Flow, FlowSettings, NotAsked, Notice, Question,
     Recheck, RecordOutage, ResetTimer, StopRetry, WriteNote,
@@ -504,24 +504,26 @@ class BackupPowerCoordinator:
 
     def _drawing(self, now: datetime) -> None:
         """What's drawing: during an outage with AC on, who the battery carries, learned as it goes;
-        otherwise the devices known to be on the battery line."""
+        otherwise what the devices known to be on the battery line draw now. Both carry the Devices
+        view's list, where the owner sets the draws."""
         s = self.settings
         battery = {s.get(k) for k in ("ac_entity", "level_entity", *_DETAIL_ENTITIES)} - {None}
+        left_out: list[dict] = []
         try:
-            devs = gather(self.hass, battery)
+            devs = gather(self.hass, battery, left_out)
         except Exception:  # noqa: BLE001 - only a view: the outage handling goes on without it
             _LOGGER.exception("Backup power: reading the devices for What's drawing failed")
             return
+        figs = (s.get("draws") or {}, s.get("model_draws") or {}, s.get("manual_devices") or [], s.get("hidden") or [])
         if self.reading.state != "lost" or switch_of(self.hass, s, "ac_entity") is not True:
             if self.drawing_table is not None and self.drawing_table.get("mode") == "outage":
                 self.drawing.end_outage()
-            self.drawing_table = idle(self.drawing, devs, s.get("typical_w") or {}, s.get("manual_devices") or [])
-            return
-        out_w = watts_of(state_of(self.hass, s, "power_out_entity"))
-        self.drawing.observe(now, self.reading.since, devs, out_w)
-        self.drawing_table = {**self.drawing.table(now, self.reading.since, devs, out_w, s["drawing_min_w"],
-                                                   s.get("typical_w") or {}, s.get("manual_devices") or []),
-                              "unmetered": unmetered(self.drawing, devs)}
+            table = idle(self.drawing, devs, *figs)
+        else:
+            out_w = watts_of(state_of(self.hass, s, "power_out_entity"))
+            self.drawing.observe(now, self.reading.since, devs, out_w)
+            table = self.drawing.table(now, self.reading.since, devs, out_w, *figs)
+        self.drawing_table = {**table, **devices(self.drawing, devs), "left_out": left_out}
         snap = self.drawing.snapshot()
         if self.store.extra.get("drawing") != snap:
             self.store.extra["drawing"] = snap
