@@ -30,10 +30,17 @@ with the situation now, the history and the settings.
     minutes. With no answer, AC is turned off.
   - *Turn AC off?* when the power is back, if you switch that question on (see
     After the outage).
+  Each of the three has the same settings: ask or not; when (minutes into the
+  outage, minutes of steady grid, minutes past the planned start), which is when
+  the question goes out or, not asking, when its answer applies; how long to wait
+  for an answer; and what happens if nobody answers. Not asking about the power
+  going, with "Turn AC off after 3 min", lets a shorter cut pass with AC as it
+  was. "When the power goes" stays a danger zone: each change is confirmed first.
   The defaults, the waiting times and which places ask are all settings. If Home
   Assistant restarts while a question is open, it picks up where it was: a
   question whose time ran out meanwhile gets its default, the others carry on.
-- **After the outage.** Once the grid has been steady for 5 minutes, AC that the
+- **After the outage.** Once the grid has been steady for 5 minutes (its own
+  setting, `back_after_min`; Charging's steady grid only decides charging), AC that the
   integration turned on for the outage can be turned off again (never with another
   planned window due within the hour; AC you turned on yourself is left alone).
   Under Settings › When the power comes back, as for when it goes: ask or not, how

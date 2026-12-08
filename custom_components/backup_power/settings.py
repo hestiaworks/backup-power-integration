@@ -12,17 +12,18 @@ from homeassistant.helpers import entity_registry as er
 from .asking import PHONE_ALERTS
 from .store import _DETAIL_ENTITIES, _DEVICE_ENTITIES, default_settings
 
-_MINUTES = ("refresh_min", "lead_min", "keep_answer_min", "off_wait_min", "off_answer_min", "back_answer_min",
+_MINUTES = ("refresh_min", "lead_min", "keep_answer_min", "off_wait_min", "off_answer_min", "back_answer_min", "back_after_min",
             "steady_grid_min", "grid_undetectable_min", "startup_grace_min")
 _RANGES: dict[str, tuple[float, float]] = {
     **{k: (1, 240) for k in _MINUTES},
+    "keep_after_min": (0, 60),  # 0: at once, as before 0.5.3
     "stale_hours": (1, 72), "loss_debounce_s": (0, 600), "grid_voltage_threshold": (0, 400),
     "charge_start_below": (0, 100), "charge_stop_at": (0, 100), "topup_hours": (0, 24),
     "battery_hot_c": (-40, 100), "battery_cold_c": (-40, 100), "battery_health_pct": (0, 100),
     "near_removed_every_min": (1, 60), "doubt_min": (1, 60), "timer_reset_min": (5, 720),
     "quick_every_s": (10, 300), "quick_draw_w": (10, 500), "command_verify_s": (1, 60), "command_tries": (1, 5),  # at most ~10 min under the pass lock
 }
-_BOOLS = ("use_schedule", "back_ask", "charge_wait_ac", "ask_ha", "ask_panels", "ask_keep", "manage_charging", "quick_check", "quick_on_draw",
+_BOOLS = ("use_schedule", "back_ask", "off_ask", "charge_wait_ac", "ask_ha", "ask_panels", "ask_keep", "manage_charging", "quick_check", "quick_on_draw",
           "near_checks", "cloud_recheck", "timer_reset")
 
 

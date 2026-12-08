@@ -23,7 +23,9 @@ from .const import (
     DEFAULT_OFF_ANSWER,
     DEFAULT_OFF_ANSWER_MIN,
     DEFAULT_OFF_WAIT_MIN,
-    DEFAULT_STEADY_GRID_MIN,
+    DEFAULT_BACK_AFTER_MIN,
+    DEFAULT_KEEP_AFTER_MIN,
+    DEFAULT_OFF_ASK,
     DEFAULT_TIMER_RESET,
     DEFAULT_TIMER_RESET_MIN,
     EVENT_OUTAGE_STARTED,
@@ -62,7 +64,14 @@ class FlowSettings:
     no_cut_wait_min: int = DEFAULT_OFF_WAIT_MIN
     off_answer_min: int = DEFAULT_OFF_ANSWER_MIN
     off_default: Answer = DEFAULT_OFF_ANSWER
-    steady_min: int = DEFAULT_STEADY_GRID_MIN
+    # When the power comes back: the grid steady this long closes the outage and decides AC (its own
+    # setting since 0.5.3; Charging's steady grid only decides charging).
+    back_after_min: int = DEFAULT_BACK_AFTER_MIN
+    # When the power goes: asked (or, not asking, keep_default applied) this long into the outage; 0 = at once.
+    # Power back before then: nothing is switched.
+    keep_after_min: int = DEFAULT_KEEP_AFTER_MIN
+    # When a planned outage doesn't come: off, off_default applies at the time, nobody is asked.
+    off_ask: bool = DEFAULT_OFF_ASK
     back_ask: bool = DEFAULT_BACK_ASK  # off: back_default applies once the grid is steady, nobody is asked
     back_answer_min: int = DEFAULT_BACK_ANSWER_MIN
     back_default: Answer = DEFAULT_BACK_ANSWER
@@ -121,9 +130,13 @@ class CloseQuestion:
 
 @dataclass(frozen=True)
 class NotAsked:
-    """The power went and asking is off: keep_default was applied at once."""
+    """Asking is off and the default applied: the power went (reason "outage", keep_default), or a planned
+    outage didn't come or was taken off the schedule ("no_cut" / "removed", off_default; its window given)."""
 
     result: Answer
+    reason: str = "outage"
+    start: datetime | None = None
+    end: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -548,7 +561,7 @@ class Flow:
             self._returned_at = self._present_since
         st = self.state
         if st is State.RESTORING:
-            if now - self._present_since >= timedelta(minutes=self.settings.steady_min):
+            if now - self._present_since >= timedelta(minutes=self.settings.back_after_min):
                 turned_on = self._turned_on
                 ended = self._returned_at or self._present_since
                 acts += self._close_outage(ended, now, level, False, windows)
@@ -606,7 +619,7 @@ class Flow:
                 # taken off the schedule: asked now, as there is no planned start left to wait for
                 if self._hold_for_check(now, acts):
                     return acts
-                acts.append(self._ask(now, "off", "removed"))
+                acts += self._ask_off(now, "removed")
                 return acts
             if st is State.ASKING_OFF and q is not None and q.reason == "removed" and listed:
                 # put back on the schedule: the question goes and the window is waited for again
@@ -649,7 +662,7 @@ class Flow:
             elif start is not None and now >= start + timedelta(
                 minutes=self.settings.no_cut_wait_min
             ) and not self._hold_for_check(now, acts):
-                acts.append(self._ask(now, "off"))
+                acts += self._ask_off(now, "no_cut")
         return acts
 
     def _start_doubt(self, now: datetime) -> list[Action]:
@@ -771,6 +784,8 @@ class Flow:
         if ac_on is None:
             return acts  # hold until the battery reads again
         if ac_on and self.note.decision is None:
+            if now - self.note.started < timedelta(minutes=self.settings.keep_after_min):
+                return acts  # not yet: a cut shorter than this switches nothing
             acts += [self._ask(now, "keep")] if self.settings.ask_keep else self._not_asked(now)
         elif self.state is not State.STANDBY:
             self._go(State.STANDBY, now)  # AC is off: HA is alive anyway
@@ -899,6 +914,27 @@ class Flow:
         self._pending_until = end  # a held or failed "no_cut" off expires with the window
         return acts
 
+    def _ask_off(self, now: datetime, reason: str) -> list[Action]:
+        """"Turn AC off?" about a planned outage that didn't come (or was taken off the schedule); asking
+        off: its default applies now, as a passed deadline would, with nobody asked."""
+        if self.settings.off_ask:
+            return [self._ask(now, "off", reason)]
+        start, end = self._armed_times()
+        told = NotAsked(self.settings.off_default, reason, start, end)
+        if self.settings.off_default == "keep":
+            self._keep_until = end
+            self._go(State.WAITING_FOR_CUT, now)
+            return [told]
+        if reason == "removed":
+            self._armed = None  # not done: put back on the schedule later, it is armed again
+        else:
+            self._window_done()
+        self._go(State.STANDBY, now)
+        self._off_qid = self._off_by = None
+        acts: list[Action] = [told, *self._ac_off("no_cut")]
+        self._pending_until = end  # a held or failed off expires with the window
+        return acts
+
     def _not_asked(self, now: datetime) -> list[Action]:
         """Asking is off: the keep default applies as a passed deadline would, with nobody asked."""
         if self.settings.keep_default == "keep":
@@ -953,7 +989,8 @@ class Flow:
             return self.question.deadline if self.question.default == "off" else None
         if self.state in (State.ARMED, State.WAITING_FOR_CUT) and self._keep_until is None and s.off_default == "off":
             start, _ = self._armed_times()
-            return None if start is None else start + timedelta(minutes=s.no_cut_wait_min + s.off_answer_min)
+            return None if start is None else start + timedelta(
+                minutes=s.no_cut_wait_min + (s.off_answer_min if s.off_ask else 0))
         return None
 
     def _armed_times(self) -> tuple[datetime | None, datetime | None]:

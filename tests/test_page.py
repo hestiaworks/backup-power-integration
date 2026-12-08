@@ -114,7 +114,8 @@ def test_if_nobody_answers_stays_changeable_with_asking_off():
     from pathlib import Path
     js = (Path(__file__).parent.parent / "custom_components/backup_power/frontend/backup-power-page.js").read_text()
     assert '<div class="form${d.ask_keep !== false ? "" : " dim"}">' not in js
-    assert '"", d.ask_keep === false)' in js and '"", !d.back_ask)' in js
+    # since 0.5.3 all three sections: only "Wait for an answer" dims
+    assert "waitHint(askK), !askK)" in js and "waitHint(askB), !askB)" in js and "waitHint(askO), !askO)" in js
 
 
 def test_today_and_tomorrow_shows_times_on_the_blocks():
@@ -142,3 +143,13 @@ def test_settings_charging_waits_for_ac_off():
                  '"Charge anyway"', '"Wait for AC off"', 'this._tog("charge_wait_ac"', "ch.waits_for_ac",
                  "Waits for the battery’s AC to go off"):
         assert here in js, here
+
+
+def test_the_three_moments_have_one_shape():
+    """Ask or not, ask or act after a time, wait for an answer, then: the same in all three sections."""
+    from pathlib import Path
+    js = (Path(__file__).parent.parent / "custom_components/backup_power/frontend/backup-power-page.js").read_text()
+    for here in ('this._num("keep_after_min"', 'this._num("back_after_min"', 'this._tog("off_ask"', '"Act after"', '"Ask after"',
+                 "Only when asking is on.", "DZ_MIN", 'key === "keep_after_min"', "min into the outage", "min of steady grid"):
+        assert here in js, here
+    assert "(set under Charging)" not in js

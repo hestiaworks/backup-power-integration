@@ -200,7 +200,7 @@
     cycles_entity: "sensor.delta_2_max_cycles", power_in_entity: "sensor.delta_2_max_total_in_power", power_out_entity: "sensor.delta_2_max_total_out_power",
     time_to_full_entity: null, time_left_entity: null, max_charge_entity: "number.delta_2_max_max_charge_level", min_discharge_entity: "number.delta_2_max_min_discharge_level",
     ac_timeout_entity: "select.delta_2_max_ac_timeout", connection_entity: "sensor.delta_2_max_status",
-    phones: ["mobile_app_iphone_taras"], ask_ha: true, ask_keep: true, manage_charging: true, ...DRAW_SETTINGS, quick_check: true, quick_on_draw: true, quick_every_s: 30, quick_draw_w: 30, ask_panels: true, panels: "all", phone_alert: "time_sensitive", capacity_wh: 2048,
+    phones: ["mobile_app_iphone_taras"], ask_ha: true, ask_keep: true, manage_charging: true, ...DRAW_SETTINGS, keep_after_min: 0, back_after_min: 5, off_ask: true, charge_wait_ac: true, charge_ac_kept: "anyway", quick_check: true, quick_on_draw: true, quick_every_s: 30, quick_draw_w: 30, ask_panels: true, panels: "all", phone_alert: "time_sensitive", capacity_wh: 2048,
   };
   if (STATE === "unconfigured") for (const k of Object.keys(settings)) if (k.endsWith("_entity")) settings[k] = null;
   const st = (id, name, state, attrs = {}) => [id, { entity_id: id, state, attributes: { friendly_name: name, ...attrs }, last_changed: iso(now - 3 * hour) }];

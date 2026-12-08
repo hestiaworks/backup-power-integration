@@ -100,6 +100,9 @@ class BackupPowerStore:
         old = saved.pop("ac_off_after_outage", None)
         if isinstance(old, bool):
             saved.setdefault("back_answer", "off" if old else "keep")
+        # 0.5.3: when the power comes back, AC is decided after its own time, until then Charging's steady grid.
+        if "back_after_min" not in saved and isinstance(saved.get("steady_grid_min"), (int, float)):
+            saved["back_after_min"] = saved["steady_grid_min"]
         # 0.5.0: every draw shows (no 20 W limit), and a typical draw is the device's figure when on.
         saved.pop("drawing_min_w", None)
         typical = saved.pop("typical_w", None)

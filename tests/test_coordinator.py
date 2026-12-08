@@ -1479,3 +1479,34 @@ async def test_kept_on_charges_anyway_by_default(hass, hass_storage, at_t0, noti
     assert (c.settings["charge_wait_ac"], c.settings["charge_ac_kept"]) == (True, "anyway")
     await advance(hass, freezer, 8 * 60)
     assert ("turn_on", CHARGER) in sw.calls
+
+
+async def test_no_cut_with_asking_off_turns_ac_off_unasked_and_keeps_a_row(hass, hass_storage, at_t0, notify):
+    """0.5.3: When a planned outage doesn't come gets ask / not ask, as the other two moments."""
+    freezer = at_t0
+    w = Window(T0 + timedelta(minutes=30), T0 + timedelta(hours=3), frozenset({"2.1"}))
+    storage(hass_storage, {**ADDRESS, "off_ask": False})
+    sw = Switches(hass)
+    house(hass)
+    entry, c = await start(hass, freezer, fetched([w]))
+    await advance(hass, freezer, 150)
+    await advance(hass, freezer, 18 * 60)
+    await advance(hass, freezer, 30 * 60)
+    assert sw.calls[-1] == ("turn_on", AC)  # 20 min past the planned start: nothing yet
+    await advance(hass, freezer, 15 * 60)
+    assert c.data["question"] is None and sw.calls[-1] == ("turn_off", AC)
+    assert any(e["text"] == "The planned outage didn’t come" and e["why"] == "Not asked, as set — turning AC off"
+               for e in c.data["log"])
+    [rec] = c.history.outages(T0, T0 + timedelta(days=1))
+    assert (rec["no_cut"], rec["decision"], rec["not_asked"]) == (True, "off", True)
+
+
+async def test_the_three_moments_settings_are_checked(hass, hass_storage, at_t0, notify):
+    storage(hass_storage, {})
+    house(hass)
+    _, c = await start(hass, at_t0)
+    assert (c.settings["keep_after_min"], c.settings["back_after_min"], c.settings["off_ask"]) == (0, 5, True)
+    assert await c.save_settings({"keep_after_min": 3, "back_after_min": 10, "off_ask": False}) == {}
+    assert (c.flow.settings.keep_after_min, c.flow.settings.back_after_min, c.flow.settings.off_ask) == (3, 10, False)
+    for key, bad in (("keep_after_min", -1), ("keep_after_min", 61), ("back_after_min", 0), ("off_ask", "no")):
+        assert await c.save_settings({key: bad}) == {key: f"invalid:{key}"}, (key, bad)

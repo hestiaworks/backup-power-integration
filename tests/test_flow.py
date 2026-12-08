@@ -1373,3 +1373,71 @@ def test_back_answered_off_then_the_power_goes_never_cuts_ac():
     f.answer(m(186.5), qid, "off", "Alex")
     acts = f.step(m(187), lost(m(186)), True, 60.0, [W, W2])
     assert not of(acts, AcOff) and of(acts, Ask)[0].question.kind == "keep"
+
+
+# --- the three moments, one shape (owner, 8 Dec 2026): ask or not, after a time, wait, then ---------
+
+from custom_components.backup_power.flow import NotAsked  # noqa: E402
+
+
+def test_power_goes_asked_after_the_time_set():
+    f = Flow(FlowSettings(keep_after_min=3))
+    f.step(T0, present(), True, 80.0, [])
+    assert of(f.step(m(1), lost(m(1)), True, 80.0, []), Ask) == []
+    assert f.question is None
+    acts = f.step(m(4), lost(m(1)), True, 80.0, [])
+    assert of(acts, Ask) and f.state is State.ASKING_KEEP
+
+
+def test_power_goes_unasked_acts_after_the_time_and_a_short_cut_switches_nothing():
+    """A 2-minute cut with "turn AC off after 3 min": AC stays as it was, Home Assistant with it."""
+    f = Flow(FlowSettings(ask_keep=False, keep_after_min=3))
+    f.step(T0, present(), True, 80.0, [])
+    acts = f.step(m(1), lost(m(1)), True, 80.0, []) + f.step(m(3), lost(m(1)), True, 80.0, [])
+    assert of(acts, AcOff) == [] and of(acts, NotAsked) == []
+    acts = f.step(m(3.5), present(m(3.5)), True, 80.0, []) + f.step(m(9), present(m(3.5)), True, 80.0, [])
+    assert of(acts, AcOff) == [] and of(acts, RecordOutage)  # the cut is recorded, nothing switched
+    g = Flow(FlowSettings(ask_keep=False, keep_after_min=3))
+    g.step(T0, present(), True, 80.0, [])
+    g.step(m(1), lost(m(1)), True, 80.0, [])
+    acts = g.step(m(4), lost(m(1)), True, 80.0, [])
+    assert of(acts, NotAsked) == [NotAsked("off")] and of(acts, AcOff) == [AcOff("outage")]
+
+
+def test_power_back_decided_after_its_own_time_not_charging_s():
+    s = FlowSettings(back_after_min=10)
+    f = armed_flow(s)
+    f.step(m(121), lost(m(121)), True, 80.0, [W])
+    f.answer(m(122), f.question.id, "keep", "Alex")
+    f.step(m(240), present(m(240)), True, 50.0, [W])
+    assert of(f.step(m(246), present(m(240)), True, 50.0, [W]), AcOff) == []  # 6 min: not yet
+    acts = f.step(m(250), present(m(240)), True, 50.0, [W])
+    assert of(acts, AcOff) == [AcOff("after_restore")]
+
+
+def test_no_cut_unasked_turns_ac_off_at_the_time():
+    f = armed_flow(FlowSettings(off_ask=False))
+    f.step(m(120), present(), True, 80.0, [W])
+    assert f.step(m(149), present(), True, 80.0, [W]) == []
+    acts = f.step(m(150), present(), True, 80.0, [W])
+    assert of(acts, Ask) == [] and f.question is None
+    assert of(acts, NotAsked) == [NotAsked("off", "no_cut", m(120), m(240))]
+    assert of(acts, AcOff) == [AcOff("no_cut")] and f.state is State.STANDBY
+    assert f.step(m(151), present(), False, 80.0, [W]) == []
+
+
+def test_no_cut_unasked_keep_leaves_ac_on_until_the_window_ends():
+    f = armed_flow(FlowSettings(off_ask=False, off_default="keep"))
+    f.step(m(120), present(), True, 80.0, [W])
+    acts = f.step(m(150), present(), True, 80.0, [W])
+    assert of(acts, NotAsked) == [NotAsked("keep", "no_cut", m(120), m(240))] and of(acts, AcOff) == []
+    assert f.state is State.WAITING_FOR_CUT
+    f.step(m(240), present(), True, 80.0, [W])
+    assert f.state is State.STANDBY
+
+
+def test_no_cut_unasked_and_the_outage_comes_first_switches_nothing():
+    f = armed_flow(FlowSettings(off_ask=False))
+    f.step(m(120), present(), True, 80.0, [W])
+    acts = f.step(m(140), lost(m(140)), True, 80.0, [W])
+    assert of(acts, AcOff) == [] and of(acts, NotAsked) == []

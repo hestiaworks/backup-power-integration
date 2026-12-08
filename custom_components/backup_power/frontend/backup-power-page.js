@@ -817,15 +817,24 @@ const UNLOADED = "Backup power isn’t running, reconnecting…";
 const BP = "backup_power";
 // The settings that decide whether Home Assistant survives a cut nobody answers: each change is
 // confirmed in a dialog before it goes into the draft, and the Save bar saves it as any other.
-const DANGER = new Set(["ask_keep", "keep_answer_min", "keep_answer"]);
+const DANGER = new Set(["ask_keep", "keep_answer_min", "keep_answer", "keep_after_min"]);
+// The danger zone's minute fields, with their limits: confirmed once the viewer is done typing.
+const DZ_MIN = { keep_answer_min: [1, 240], keep_after_min: [0, 60] };
 const DZ_ICON = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"></path><path d="M12 9v4"></path><path d="M12 17h.01"></path></svg>`;
 const DZ_BACK = "only the battery’s own app or buttons can turn it back on.";
 /** What a danger-zone change will do. keepAfter: AC stays on when nobody answers, after the change. */
-const dzWording = (key, from, to, keepAfter, mins) => {
+const dzWording = (key, from, to, keepAfter, mins, asking = true, after = 0) => {
+  const when = after ? `once the power has been out ${after} min` : "the moment the power goes";
+  if (key === "keep_after_min") {
+    const lead = to ? `For the first ${to} min of an outage nothing happens: a shorter cut switches nothing. Then ` : "When the power goes, at once: ";
+    return [`Change “${asking ? "Ask after" : "Act after"}” from ${from} to ${to} min?`, lead + (asking
+      ? `your phones and panels are asked; if nobody answers in ${mins} min, AC ${keepAfter ? "stays on." : "goes off, and Home Assistant with it."}`
+      : keepAfter ? "AC stays on and the battery runs the house." : `AC goes off, and Home Assistant with it. Then ${DZ_BACK}`), `Change to ${to} min`];
+  }
   if (key === "ask_keep" && !to) {
     return ["Stop asking whether to keep AC on?", keepAfter
       ? "When the power goes nobody is asked: AC simply stays on and the battery runs the house, at night or while you’re away, until the power returns or the battery runs low."
-      : `When the power goes nobody is asked: AC goes off the moment the power goes, and Home Assistant with it. Then ${DZ_BACK}`, "Stop asking"];
+      : `When the power goes nobody is asked: AC goes off ${when}, and Home Assistant with it. Then ${DZ_BACK}`, "Stop asking"];
   }
   if (key === "ask_keep") {
     return ["Ask again whether to keep AC on?", `When the power goes, your phones and panels are asked; if nobody answers in ${mins} min, AC ${
@@ -924,7 +933,8 @@ const FIELD_LABELS = {
   off_answer: "If nobody answers (outage didn’t come)", phones: "Phones", ask_ha: "Home Assistant", ask_panels: "Panels",
   manage_charging: "Charge the battery through the charger outlet", charge_start_below: "Start charging below", charge_stop_at: "Stop charging at",
   flaresolverr_url: "FlareSolverr address", back_ask: "Ask whether to turn the battery’s AC off", back_answer_min: "Wait for an answer (power back)",
-  back_answer: "If nobody answers (power back)", charge_wait_ac: "Start only once the battery’s AC is off", charge_ac_kept: "If AC is kept on", steady_grid_min: "After an outage, wait for a steady grid", topup_hours: "Top up before a planned outage",
+  back_answer: "If nobody answers (power back)", keep_after_min: "Ask or act after (power out)", back_after_min: "Ask or act after (power back)",
+  off_ask: "Ask whether to turn AC off (outage didn’t come)", charge_wait_ac: "Start only once the battery’s AC is off", charge_ac_kept: "If AC is kept on", steady_grid_min: "After an outage, wait for a steady grid", topup_hours: "Top up before a planned outage",
   near_checks: "Check more often near a planned outage", near_removed_every_min: "Taken off near its start: check every",
   timer_reset: "Restart the battery’s AC timer while waiting", timer_reset_min: "Switch AC off and on again every",
   cloud_recheck: "Ask the battery’s cloud again when in doubt", doubt_min: "Trust AC reading off by itself after",
@@ -2092,7 +2102,7 @@ class BackupPowerPage extends HTMLElement {
       this._root.querySelector(`.dd-btn[data-v="${key}"]`)?.focus();
     });
     // A changed "Wait for an answer" is confirmed when the viewer leaves its stepper: a tap elsewhere or focus moving on.
-    const inMinutes = (el) => !!el?.closest?.(".stp")?.querySelector('[data-field="keep_answer_min"]');
+    const inMinutes = (el) => !!el?.closest?.(".stp")?.querySelector(Object.keys(DZ_MIN).map((k) => `[data-field="${k}"]`).join(","));
     this._root.addEventListener("pointerdown", (e) => {
       if (!inMinutes(e.target)) this._dzMinutes();
       if (this._dz) return;
@@ -2522,7 +2532,7 @@ class BackupPowerPage extends HTMLElement {
   /** A danger-zone setting as last confirmed or saved. */
   _dzBase(key) {
     const v = key in this._dzOk ? this._dzOk[key] : this._settings?.[key];
-    return key === "ask_keep" ? v !== false : v;
+    return key === "ask_keep" ? v !== false : key === "keep_after_min" ? v ?? 0 : v;
   }
 
   _dzAsk(key, to) {
@@ -2533,14 +2543,19 @@ class BackupPowerPage extends HTMLElement {
 
   /** "Wait for an answer" changed and not yet confirmed; a value out of range is left to the field's own check. */
   _dzPending() {
-    const n = Number(this._draft?.keep_answer_min);
-    return !!this._draft && Number.isInteger(n) && n >= 1 && n <= 240 && n !== Number(this._dzBase("keep_answer_min"));
+    if (!this._draft) return null;
+    for (const [k, [lo, hi]] of Object.entries(DZ_MIN)) {
+      const n = Number(this._draft[k]);
+      if (Number.isInteger(n) && n >= lo && n <= hi && n !== Number(this._dzBase(k))) return k;
+    }
+    return null;
   }
 
   /** The minutes ask once the viewer is done with the field: focus or a tap leaves it, or Save. */
   _dzMinutes() {
-    if (this._dz || this._s.tab !== "Settings" || !this._dzPending()) return;
-    this._dzAsk("keep_answer_min", Number(this._draft.keep_answer_min));
+    const k = this._dzPending();
+    if (this._dz || this._s.tab !== "Settings" || !k) return;
+    this._dzAsk(k, Number(this._draft[k]));
   }
 
   _dzDone(ok) {
@@ -2548,9 +2563,9 @@ class BackupPowerPage extends HTMLElement {
     if (!z) return;
     this._dz = null;
     if (d && ok) { d[z.key] = z.to; this._dzOk[z.key] = z.to; }
-    else if (d && z.key === "keep_answer_min") d[z.key] = z.from;
+    else if (d && z.key in DZ_MIN) d[z.key] = z.from;
     this._render();
-    const back = z.key === "keep_answer_min" ? `[data-field="keep_answer_min"]` : z.key === "ask_keep" ? `[data-v="ask_keep"]` : `[data-v="keep_answer|${z.to}"]`;
+    const back = z.key in DZ_MIN ? `[data-field="${z.key}"]` : z.key === "ask_keep" ? `[data-v="ask_keep"]` : `[data-v="keep_answer|${z.to}"]`;
     requestAnimationFrame(() => this._root.querySelector(back)?.focus());
   }
 
@@ -2558,7 +2573,8 @@ class BackupPowerPage extends HTMLElement {
     const z = this._dz, d = this._draft;
     if (!z || !d) return "";
     const keepAfter = (z.key === "keep_answer" ? z.to : d.keep_answer) === "keep";
-    const [title, body, go] = dzWording(z.key, z.from, z.to, keepAfter, this._dzBase("keep_answer_min"));
+    const [title, body, go] = dzWording(z.key, z.from, z.to, keepAfter, this._dzBase("keep_answer_min"), this._dzBase("ask_keep"),
+      Number(z.key === "keep_after_min" ? z.to : this._dzBase("keep_after_min")) || 0);
     return `<div class="dz-scrim" data-act="dz-cancel"><div class="dz-dlg" role="alertdialog" aria-modal="true" aria-labelledby="dz-t" aria-describedby="dz-b" data-act="noop">
       <div class="dz-h">${DZ_ICON}<span id="dz-t">${esc(title)}</span></div><div class="dz-b" id="dz-b">${esc(body)}</div>
       <div class="dz-f"><button type="button" class="btn" id="dz-cancel" data-act="dz-cancel">Cancel</button><button type="button" class="btn dz-go" id="dz-ok" data-act="dz-ok">${esc(go)}</button></div></div></div>`;
@@ -3792,19 +3808,26 @@ class BackupPowerPage extends HTMLElement {
       <div class="row tall"><div class="grow"><div>Restart the battery’s AC timer while waiting</div><div class="sub">With the grid on, AC carries nothing, so the battery’s own AC timeout can switch it off before the outage comes. This switches AC off and on again — only while the grid is on — so its timer starts over. Off: the timeout stays your backstop.</div></div>${this._tog("timer_reset", !!d.timer_reset, "Restart the battery’s AC timer while waiting")}</div>
       <div class="form${d.timer_reset ? "" : " dim"}">${this._field("Switch AC off and on again every", this._num("timer_reset_min", d.timer_reset_min, { step: 5, min: 5, max: 720, unit: "min", aria: "Switch AC off and on again every, minutes" }), "Shorter than the battery’s AC timeout.")}</div>
       ${this._recheck(d)}</div></section>`);
+    // The three moments, one shape (owner, 8 Dec 2026): ask or not, after a time, wait for an answer, then.
+    const askK = d.ask_keep !== false, askB = !!d.back_ask, askO = d.off_ask !== false;
+    const waitHint = (on) => (on ? "" : "Only when asking is on.");
     sec.push(`<section><div class="sl">When the power goes <span class="dz-tag">Danger zone</span></div><div class="band dz">
       <div class="dz-warn">${DZ_ICON}<span>These decide what happens to Home Assistant when the power goes and nobody answers. During an outage it runs from the battery: AC off turns it off too, and only the battery’s own app or buttons can bring it back. Each change asks you to confirm first.</span></div>
-      <div class="row tall"><div class="grow"><div>Ask whether to keep the battery’s AC on</div><div class="sub">Off: nobody is asked; the answer below applies the moment the power goes.</div></div>${this._tog("ask_keep", d.ask_keep !== false, "Ask whether to keep AC on")}</div>
-      <div class="form">${this._field("Wait for an answer", this._num("keep_answer_min", d.keep_answer_min, { min: 1, max: 240, unit: "min", aria: "Wait for an answer, power out" }), "", d.ask_keep === false)}${
-        this._field("If nobody answers", this._seg("keep_answer", d.keep_answer, "If nobody answers, power out"))}</div></div></section>`);
+      <div class="row tall"><div class="grow"><div>Ask whether to keep the battery’s AC on</div><div class="sub">${askK ? "Asks once the power has been out for the time below." : "Nobody is asked; what’s below applies once the power has been out for the time set."}</div></div>${this._tog("ask_keep", askK, "Ask whether to keep AC on")}</div>
+      <div class="form">${this._field(askK ? "Ask after" : "Act after", this._num("keep_after_min", d.keep_after_min ?? 0, { min: 0, max: 60, unit: "min into the outage", aria: `${askK ? "Ask" : "Act"} after, minutes into the outage` }),
+        askK ? "0: asks the moment the power goes." : "0: at once. Power back before this time: nothing is switched, AC stays as it is.")}${
+        this._field("Wait for an answer", this._num("keep_answer_min", d.keep_answer_min, { min: 1, max: 240, unit: "min", aria: "Wait for an answer, power out" }), waitHint(askK), !askK)}${
+        this._field(askK ? "If nobody answers" : "Then", this._seg("keep_answer", d.keep_answer, "If nobody answers, power out"), askK ? "If nobody answers within the wait." : "Turn AC off turns Home Assistant off too.")}</div></div></section>`);
     sec.push(`<section><div class="sl">When the power comes back</div><div class="band">
-      <div class="row tall"><div class="grow"><div>Ask whether to turn the battery’s AC off</div><div class="sub">Once the grid has been steady for ${esc(String(d.steady_grid_min ?? 5))} min (set under Charging). Off: nobody is asked; the answer below applies then. Only AC the module turned on for the outage, and never with another planned outage due within the hour.</div></div>${this._tog("back_ask", !!d.back_ask, "Ask whether to turn AC off when the power is back")}</div>
-      <div class="form">${this._field("Wait for an answer", this._num("back_answer_min", d.back_answer_min, { min: 1, max: 240, unit: "min", aria: "Wait for an answer, power back" }), "", !d.back_ask)}${
-        this._field("If nobody answers", this._seg("back_answer", d.back_answer, "If nobody answers, power back"), "Home Assistant stays on either way: the grid is there.")}</div></div></section>`);
-    sec.push(`<section><div class="sl">When a planned outage doesn’t come</div><div class="band"><div class="form">${
-      this._field("Ask to turn AC off after", this._num("off_wait_min", d.off_wait_min, { min: 1, max: 240, unit: "min past the planned start", aria: "Ask after, minutes past the planned start" }), "Home Assistant stays on either way: the grid is still there.")}${
-      this._field("Wait for an answer", this._num("off_answer_min", d.off_answer_min, { min: 1, max: 240, unit: "min", aria: "Wait for an answer, outage didn’t come" }))}${
-      this._field("If nobody answers", this._seg("off_answer", d.off_answer, "If nobody answers, outage didn’t come"))}</div></div></section>`);
+      <div class="row tall"><div class="grow"><div>Ask whether to turn the battery’s AC off</div><div class="sub">${askB ? "Only AC the module turned on for the outage, and never with another planned outage due within the hour." : "Nobody is asked; what’s below applies once the grid has been steady for the time set. Only AC the module turned on for the outage."}</div></div>${this._tog("back_ask", askB, "Ask whether to turn AC off when the power is back")}</div>
+      <div class="form">${this._field(askB ? "Ask after" : "Act after", this._num("back_after_min", d.back_after_min ?? 5, { min: 1, max: 240, unit: "min of steady grid", aria: `${askB ? "Ask" : "Act"} after, minutes of steady grid` }), "Its own now; Charging’s steady grid only decides charging, which also waits for AC off.")}${
+        this._field("Wait for an answer", this._num("back_answer_min", d.back_answer_min, { min: 1, max: 240, unit: "min", aria: "Wait for an answer, power back" }), waitHint(askB), !askB)}${
+        this._field(askB ? "If nobody answers" : "Then", this._seg("back_answer", d.back_answer, "If nobody answers, power back"), "Home Assistant stays on either way: the grid is there.")}</div></div></section>`);
+    sec.push(`<section><div class="sl">When a planned outage doesn’t come</div><div class="band">
+      <div class="row tall"><div class="grow"><div>Ask whether to turn the battery’s AC off</div><div class="sub">${askO ? "The battery’s AC was turned on for a planned outage and the power is still on." : "Nobody is asked; what’s below applies once the planned start is this far behind."}</div></div>${this._tog("off_ask", askO, "Ask whether to turn AC off when a planned outage doesn’t come")}</div>
+      <div class="form">${this._field(askO ? "Ask after" : "Act after", this._num("off_wait_min", d.off_wait_min, { min: 1, max: 240, unit: "min past the planned start", aria: `${askO ? "Ask" : "Act"} after, minutes past the planned start` }), "Home Assistant stays on either way: the grid is still there.")}${
+        this._field("Wait for an answer", this._num("off_answer_min", d.off_answer_min, { min: 1, max: 240, unit: "min", aria: "Wait for an answer, outage didn’t come" }), waitHint(askO), !askO)}${
+        this._field(askO ? "If nobody answers" : "Then", this._seg("off_answer", d.off_answer, "If nobody answers, outage didn’t come"), askO ? "If nobody answers within the wait." : "Keep AC on: it stays on until you turn it off or the battery’s own timeout does.")}</div></div></section>`);
     sec.push(`<section><div class="sl">What’s drawing <span class="est">— the tab’s table while the battery carries the house</span></div><div class="band">
       <div class="row tall"><div class="grow"><div>Devices and their draws are set on the What’s drawing tab</div><div class="sub">Typical draws, LED figures, devices on plain sockets and hidden devices all moved there. The “Show devices that draw at least 20 W” setting is gone: every draw shows.</div></div><button type="button" class="btn sm" data-act="dw-goto" data-v="">Open Devices</button></div></div></section>`);
     // Who is asked
@@ -3828,7 +3851,7 @@ class BackupPowerPage extends HTMLElement {
       <div class="row tall"><div class="grow"><div>Charge the battery through the charger outlet</div><div class="sub">The outlet is on the grid-only line, so it can only charge while the grid is on. Turning the outlet on or off by hand always wins; the next rule below picks up from there.${chg ? "" : " Pick the charger outlet in Devices to use it."}</div></div>${this._tog("manage_charging", d.manage_charging !== false, "Manage charging")}</div>
       <div class="form${chg && d.manage_charging !== false ? "" : " dim"}">${this._field("Start charging below", this._num("charge_start_below", d.charge_start_below, { min: 0, max: 100, unit: "%", aria: "Start charging below" }), "Left alone, the battery loses 1–5 % a day just being on.")}${
         this._field("Stop charging at", this._num("charge_stop_at", d.charge_stop_at, { min: 0, max: 100, unit: "%", aria: "Stop charging at" }), "Keep the battery’s own charge limit at this or higher.")}${
-        this._field("After an outage, wait for a steady grid", this._num("steady_grid_min", d.steady_grid_min, { min: 1, max: 240, unit: "min", aria: "Wait for a steady grid" }), "Starts again if the grid drops or the outlet restarts in the meantime.")}${
+        this._field("After an outage, wait for a steady grid", this._num("steady_grid_min", d.steady_grid_min, { min: 1, max: 240, unit: "min", aria: "Wait for a steady grid" }), "For charging only: the battery’s AC is decided under When the power comes back. Starts again if the grid drops or the outlet restarts in the meantime.")}${
         this._field("Top up before a planned outage, from", this._num("topup_hours", d.topup_hours, { min: 0, max: 24, unit: "h before", aria: "Top up hours before" }), "Charges up to the stop level even above the start level, so the battery goes into the outage full.")}</div>
       ${this._chargeWaitAc(d, chg)}</div></section>`);
     // For your automations

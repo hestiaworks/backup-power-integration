@@ -230,3 +230,12 @@ async def test_typical_draws_become_draws_when_on_and_the_20_w_limit_goes(hass, 
     assert "typical_w" not in s and "drawing_min_w" not in s
     assert s["draws"] == {"pod": {"on": 3, "off": None}, "tv": {"on": 60.5, "off": None}}
     assert (s["model_draws"], s["hidden"]) == ({}, [])
+
+
+async def test_power_back_time_starts_from_the_steady_grid_already_set(hass, hass_storage):
+    # 0.5.3: When the power comes back gets its own time; until set, it is what Charging's steady grid was.
+    hass_storage["backup_power"] = {"version": 1, "key": "backup_power", "data": {"settings": {"steady_grid_min": 8}}}
+    store = BackupPowerStore(hass)
+    await store.async_load()
+    assert (store.settings["back_after_min"], store.settings["steady_grid_min"]) == (8, 8)
+    assert (store.settings["keep_after_min"], store.settings["off_ask"]) == (0, True)

@@ -206,7 +206,8 @@ class BackupPowerCoordinator:
             use_schedule=s["use_schedule"], lead_min=s["lead_min"],
             keep_answer_min=s["keep_answer_min"], keep_default=s["keep_answer"],
             no_cut_wait_min=s["off_wait_min"], off_answer_min=s["off_answer_min"],
-            off_default=s["off_answer"], steady_min=s["steady_grid_min"],
+            off_default=s["off_answer"], back_after_min=s["back_after_min"],
+            keep_after_min=s["keep_after_min"], off_ask=s["off_ask"],
             back_ask=s["back_ask"], back_answer_min=s["back_answer_min"], back_default=s["back_answer"],
             ask_keep=s["ask_keep"],
             doubt_min=s["doubt_min"], timer_reset=s["timer_reset"], timer_reset_min=s["timer_reset_min"],
@@ -582,7 +583,10 @@ class BackupPowerCoordinator:
                 elif isinstance(a, NotAsked):
                     not_asked = True
                     what = "keeping AC on" if a.result == "keep" else "turning AC off"
-                    await self._log(now, "Power went out", f"Not asked, as set — {what}", "Grid")
+                    if a.reason == "outage":
+                        await self._log(now, "Power went out", f"Not asked, as set — {what}", "Grid")
+                    else:
+                        await self._no_cut_not_asked(now, a, what)
                 elif isinstance(a, WriteNote):
                     self.store.note = _note_dict(a.note)
                     await self._save_all()
@@ -617,7 +621,7 @@ class BackupPowerCoordinator:
                 elif isinstance(a, FireEvent):
                     self.hass.bus.async_fire(a.event_type, a.data)
                     restored = a.event_type.endswith("restored")
-                    why = f"Grid steady for {self.settings['steady_grid_min']} min" if restored else "Power went out"
+                    why = f"Grid steady for {self.settings['back_after_min']} min" if restored else "Power went out"
                     await self._log(now, f"{a.event_type} fired", why, "Event")
                 elif isinstance(a, Notice):
                     await self._notice(a)
@@ -743,6 +747,21 @@ class BackupPowerCoordinator:
             self._set_test(status="cancelled", reason="A real question was asked")
             self._spawn(self._close_test(test, "Test question cancelled — a real question was asked",
                                          self._test_send, self._test_targets))
+
+    async def _no_cut_not_asked(self, now: datetime, a: NotAsked, what: str) -> None:
+        """A planned outage that didn't come (or was taken off the schedule), with asking off: logged, and
+        kept in Outages with the default as its decision, as an answered question's row is."""
+        removed = a.reason == "removed"
+        text = "The planned outage was taken off the schedule" if removed else "The planned outage didn’t come"
+        await self._log(now, text, f"Not asked, as set — {what}", "Schedule")
+        if a.start is None:
+            return
+        await self.history.add_outage({
+            "started": a.start, "ended": a.end, "planned": True, "no_cut": True, "ac_kept_on": a.result == "keep",
+            "answered_by": None, "approximate": False, "level_at_start": None, "level_at_end": None,
+            "minutes_out": 0, "decision": a.result, "planned_start": a.start, "not_asked": True, "closed_at": now,
+            **({"removed": True} if removed else {}),
+        })
 
     async def _record_no_cut(self, q: Question) -> None:
         """A planned cut that did not come is a history record too (no minutes out), so the page can list it."""
