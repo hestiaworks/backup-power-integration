@@ -83,6 +83,8 @@
   };
   const keys = window.PREVIEW_PROBLEMS === "all" ? Object.keys(P) : window.PREVIEW_PROBLEMS === "none" ? []
     : { stale: ["schedule_stale", "ac_timeout_on", "nobody_answered"], retrying: ["battery_unreachable", "ac_timeout_on"], "on-battery": ["ac_timeout_on"], after: ["ac_timeout_on"], nothing: ["ac_timeout_on"] }[STATE] || ["ac_timeout_on", "nobody_answered"];
+  P.readings_old = { severity: "warning", title: "The battery’s readings are 55 min old", detail: `EcoFlow’s cloud has sent nothing new since ${new Date((now - 55 * min) * 1000).toTimeString().slice(0, 5)}, so the level, the draw and the time left are from then. Opening the EcoFlow app usually gets it sending again. Clears by itself with the next reading.`, since: now - 40 * min };
+  if (window.PREVIEW_OLD && !keys.includes("readings_old")) keys.unshift("readings_old");
   const problems = keys.map((k) => ({ key: k, ...P[k], since: iso(P[k].since) }));
 
   const level = { "on-battery": 76, after: 61, "asking-keep": 95, armed: 95, "asking-off": 95, retrying: 88, nothing: 93 }[STATE] ?? 93;
@@ -103,7 +105,9 @@
       time_to_full: pin ? (STATE === "after" ? 65 : 25) : null, time_left: null, max_charge: 95, min_discharge: 0, ac_timeout: "30", connection: STATE === "retrying" ? "offline" : "online",
       reachable: STATE !== "retrying", unreachable_since: STATE === "retrying" ? iso(now - 8 * min) : null, last_seen: iso(STATE === "retrying" ? now - 8 * min : now - 40),
       off_retrying: STATE === "retrying", off_retry_question_id: STATE === "retrying" && RETRY !== "after_restore" ? `${RETRY === "no_cut" ? "off" : "keep"}-${outSince}` : null,
-      off_retry_reason: STATE === "retrying" ? RETRY : null },
+      off_retry_reason: STATE === "retrying" ? RETRY : null,
+      // window.PREVIEW_OLD: the battery's cloud has sent nothing for 55 min (9 Dec 2026).
+      read_at: iso(window.PREVIEW_OLD ? now - 55 * min : now - 40), old: !!window.PREVIEW_OLD },
     charging: { entity: "switch.charger_outlet", outlet_on: pin > 0, commanding: false, last_commanded: "on", override: null, prev_level: level },
     next_window: next, windows_today: windowsToday, windows_tomorrow: windowsTomorrow,
     schedule: { use: true, ok: STATE !== "stale", fetched_at: iso(now - 15 * min), updated_at: iso(at(today, 14)), error: STATE === "stale" ? "energy.volyn.ua didn’t answer in 30 s" : null,

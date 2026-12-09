@@ -36,7 +36,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from .flow import CloseQuestion, Question
-from .problems import AC_IDLE_BELOW_W, ProblemContext, evaluate
+from .problems import AC_IDLE_BELOW_W, ProblemContext, evaluate, readings_old
 from .volyn import Window
 
 if TYPE_CHECKING:
@@ -70,6 +70,8 @@ def to_float(state) -> float | None:
 
 
 POWER_IN_FRESH = timedelta(minutes=2)
+#: Above this the battery is giving or taking power, so its readings should keep moving.
+ACTIVE_W = 10
 
 
 def fresh(st, now: datetime, within: timedelta) -> float | None:
@@ -78,6 +80,17 @@ def fresh(st, now: datetime, within: timedelta) -> float | None:
         return None
     seen = getattr(st, "last_reported", None) or st.last_updated
     return to_float(st) if now - seen <= within else None
+
+
+def battery_readings(hass, s: dict) -> tuple[datetime | None, bool]:
+    """When the battery's level or watts last moved, and whether it gives or takes power.
+
+    last_changed, not last_reported: the battery's integration rewrites an unchanged value every few
+    seconds even while its cloud sends nothing new."""
+    sts = [state_of(hass, s, k) for k in ("level_entity", "power_out_entity", "power_in_entity")]
+    seen = [st.last_changed for st in sts if st is not None and to_float(st) is not None]
+    watts = [watts_of(state_of(hass, s, k)) for k in ("power_out_entity", "power_in_entity")]
+    return (max(seen) if seen else None), any(w is not None and w > ACTIVE_W for w in watts)
 
 
 def watts_of(st) -> float | None:
@@ -271,6 +284,7 @@ def real_outages(records: list[dict]) -> list[dict]:
 
 def problems(c: BackupPowerCoordinator, now: datetime, level: float | None, runtime: float | None) -> list[dict]:
     hass, s, ex = c.hass, c.settings, c.store.extra
+    read_at, active = battery_readings(hass, s)
     charger = state_of(hass, s, "charger_entity")
     outlet_on = None if charger is None or charger.state not in ("on", "off") else charger.state == "on"
     ttf = minutes_of(state_of(hass, s, "time_to_full_entity"))
@@ -309,6 +323,7 @@ def problems(c: BackupPowerCoordinator, now: datetime, level: float | None, runt
         answer_timeout_min=s["keep_answer_min"],
         power_back_at=local(outages[-1]["ended"]) if outages else None,
         last_nobody_answered=local(dt_util.parse_datetime(la)) if la else None,
+        readings_at=local(read_at), readings_active=active,
         since={k: local(v) for k, v in c.problem_since.items()},
         thresholds={"hot_c": s["battery_hot_c"], "cold_c": s["battery_cold_c"],
                     "health_pct": s["battery_health_pct"]},
@@ -329,6 +344,7 @@ def build_data(c: BackupPowerCoordinator, now: datetime) -> dict[str, Any]:
     level, ac = to_float(state_of(hass, s, "level_entity")), switch_of(hass, s, "ac_entity")
     runtime = runtime_min(hass, s, level, c.runtime_check)
     q, r = c.flow.question, c.reading
+    read_at, active = battery_readings(hass, s)
     day = dt_util.start_of_local_day(now)
     tomorrow, after = day + timedelta(days=1), day + timedelta(days=2)
     windows = c.windows()
@@ -364,6 +380,7 @@ def build_data(c: BackupPowerCoordinator, now: datetime) -> dict[str, Any]:
         "note": c.store.note,
         "battery": {
             "level": level, "ac_on": ac, "runtime_min": runtime,
+            "read_at": iso(read_at), "old": readings_old(read_at, active, now),
             **{k: to_float(state_of(hass, s, v)) for k, v in _DETAIL_KEYS.items()},
             "ac_timeout": timeout.state if timeout is not None else None,
             "connection": conn.state if conn is not None else None,

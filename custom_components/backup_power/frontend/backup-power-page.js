@@ -95,6 +95,12 @@ section{min-width:0}
 .meter{height:6px;background:var(--raised);position:relative;margin-top:4px}
 .meter > div{position:absolute;inset:0 auto 0 0;background:var(--c-batt)}
 .meter .mk{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--muted)}
+.meter .mk.a,.mkey i.a{background:var(--accent-ink)}.meter .mk.b,.mkey i.b{background:var(--ink)}
+.mkey{display:flex;flex-wrap:wrap;gap:2px 14px;font-size:12px;color:var(--muted)}.mkey > span{white-space:nowrap}
+.mkey i{display:inline-block;width:3px;height:11px;margin-right:6px;vertical-align:-1px}
+.cell .big.old{color:var(--muted)}.meter.old{opacity:.45}
+.oldtag{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--c-flame)}
+.oldtag::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--c-flame);flex:none}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:2px;overflow:hidden}
 .seg button{height:32px;border:0;border-right:1px solid var(--line);background:var(--surface);color:var(--muted);padding:0 14px;font:600 13px/1 Barlow;cursor:pointer}
 .seg button:last-child{border-right:0}
@@ -2785,7 +2791,8 @@ class BackupPowerPage extends HTMLElement {
 
   _tabs() {
     const dw = this._data?.drawing;
-    const w = dw?.mode === "outage" && dw.total_w != null ? `<span class="tab-w">${dw.total_w} W</span>` : "";
+    const bt = this._data?.battery || {};
+    const w = dw?.mode === "outage" && dw.total_w != null ? `<span class="tab-w"${bt.old ? ' style="color:var(--muted)"' : ""}>${dw.total_w} W${bt.old && bt.read_at ? ` · ${this._hm(T(bt.read_at))}` : ""}</span>` : "";
     return `<div class="tabs" role="tablist">${["Now", "Drawing", "History", "Settings"].map((t) =>
       `<button class="${t === this._s.tab ? "active" : ""}" role="tab" aria-selected="${t === this._s.tab}" data-act="tab" data-v="${t}">${TAB_NAMES[t] || t}${t === "Drawing" ? w : ""}</button>`).join("")}</div>`;
   }
@@ -2897,7 +2904,8 @@ class BackupPowerPage extends HTMLElement {
     const lead = s.lead_min ?? 10;
     let c;
     const w = d.next_window;
-    const battFact = (tail) => (lvl == null ? null : `Battery ${num(lvl)} %${rt ? ` — ${tail}` : ""}.`);
+    const readAt = T(b.read_at), oldMin = b.old && readAt ? Math.max(1, Math.round((now - readAt) / 60)) : null;
+    const battFact = (tail) => (lvl == null ? null : `Battery ${num(lvl)} %${oldMin ? ` at ${this._hm(readAt)}` : ""}${rt ? ` — ${tail}` : ""}.`);
     if (d.grid?.outage) {
       const since = T(d.grid.outage_since);
       const planned = w && T(w.start) <= now + 1800 && T(w.end) > now ? w : null;
@@ -2905,7 +2913,8 @@ class BackupPowerPage extends HTMLElement {
       c = { title: "Outage now", lbl: `Power is out · since ${this._hm(since)}`, time: planned ? `until ${this._end(T(planned.end), this._dayBounds(T(planned.start))[1])}` : "Unplanned",
         sub: `${planned ? `Planned${qs ? ` · queue ${qs}` : ""}` : "Not on the schedule"}${so >= 10 && !d.question ? ` · ${dur(so)} so far` : ""}`,
         facts: [b.ac_on === false ? "Battery AC is off: the reserve line has no power." : "The battery is running the house.",
-          battFact(d.question || !rt ? `about ${dur(rt)}${pout > 0 ? ` at ${num(pout)} W` : ""}` : `enough until about ${this._hm(now + rt * 60)}`)],
+          battFact(oldMin && rt ? `enough until about ${this._hm(readAt + rt * 60)} from then` : d.question || !rt ? `about ${dur(rt)}${pout > 0 ? ` at ${num(pout)} W` : ""}` : `enough until about ${this._hm(now + rt * 60)}`)],
+        old: oldMin ? `Reading ${dur(oldMin)} old` : null,
         shift: !!planned, pill: "Now", pillCls: "status critical", cls: "nx crit" };
     } else if (!s.use_schedule) {
       c = { title: "Next outage", lbl: "Outage schedule", time: "Not used", sub: "Turn on the outage schedule in Settings to see planned outages.",
@@ -2955,7 +2964,7 @@ class BackupPowerPage extends HTMLElement {
       `Couldn’t read the schedule since ${this._hm(T(sch.stale_since))} — energy.volyn.ua doesn’t answer. Showing the one read at ${this._hm(T(sch.last_good_at))}${w ? "; AC still turns on before it" : ""}. Trying again every ${s.refresh_min ?? 30} min.`)}</span></div>` : "";
     return `<section><div class="sl">${esc(c.title)}</div><div class="${c.cls}">
       <div class="when"><span class="lbl">${esc(c.lbl)}</span><span class="time">${esc(c.time)}</span><span class="small">${esc(c.sub)}</span></div>
-      <div class="facts">${c.facts.filter(Boolean).map((f) => `<div>${esc(f)}</div>`).join("")}${c.shift ? `<div class="shift">Volynoblenergo says real times can be 20–30 min off the schedule.</div>` : ""}</div>
+      <div class="facts">${c.facts.filter(Boolean).map((f) => `<div>${esc(f)}</div>`).join("")}${c.old ? `<div><span class="oldtag">${esc(c.old)}</span></div>` : ""}${c.shift ? `<div class="shift">Volynoblenergo says real times can be 20–30 min off the schedule.</div>` : ""}</div>
       <span class="${c.pillCls}">${esc(c.pill)}</span></div>${stale}</section>`;
   }
 
@@ -3192,7 +3201,9 @@ class BackupPowerPage extends HTMLElement {
     let battNote;
     const charging = (b.power_in ?? 0) > 10;
     const stopped = this._lastLog(/^Charging stopped/);
-    if (charging) battNote = `Charging at ${num(b.power_in)} W${b.time_to_full ? ` · ${stopAt} % by about ${this._hm(now + b.time_to_full * 60)}` : ""}`;
+    const readAt = T(b.read_at), oldMin = b.old && readAt ? Math.max(1, Math.round((now - readAt) / 60)) : null;
+    if (oldMin) battNote = `${charging ? `Was charging at ${num(b.power_in)} W` : (b.power_out ?? 0) > 0 ? `Was giving ${num(b.power_out)} W` : "Nothing moving"} then · nothing new from EcoFlow’s cloud since`;
+    else if (charging) battNote = `Charging at ${num(b.power_in)} W${b.time_to_full ? ` · ${stopAt} % by about ${this._hm(now + b.time_to_full * 60)}` : ""}`;
     else if (g.outage && (b.power_out ?? 0) > 0) battNote = `Giving ${num(b.power_out)} W${b.runtime_min ? ` · about ${dur(b.runtime_min)} left` : ""}`;
     else if (b.ac_on && g.state === "present") battNote = "Not giving power · the grid is on";
     else if (stopped && w && /Topping up/.test(this._lastLog(/^Charging started/)?.why || "")) battNote = `Topped up to ${num(lvl)} % for the outage`;
@@ -3222,12 +3233,14 @@ class BackupPowerPage extends HTMLElement {
       : !this._address() ? "No address yet · Settings › Outage schedule"
         : sch.stale ? `${this._address()}${this._queues() ? ` · queue ${this._queues()}` : ""} · last read ${this._hm(T(sch.last_good_at))} · the site hasn’t answered since ${this._hm(T(sch.stale_since))}`
           : `${this._address()}${this._queues() ? ` · queue ${this._queues()}` : ""}${fetched ? ` · checked ${this._hm(fetched)}${sch.via === "flaresolverr" ? " through FlareSolverr" : ""}, next check ${this._hm(sch.next_at ? T(sch.next_at) : fetched + (s.refresh_min ?? 30) * 60)}` : ""}`;
-    const meter = lvl == null ? "" : `<div class="meter" role="img" aria-label="${esc(`Battery ${num(lvl)} %, charging starts below ${startBelow} % and stops at ${stopAt} %`)}"><div style="width:${Math.max(0, Math.min(100, lvl))}%"></div><i class="mk" style="left:${startBelow}%"></i><i class="mk" style="left:${stopAt}%"></i></div>`;
+    const meter = lvl == null ? "" : `<div class="meter${oldMin ? " old" : ""}" role="img" aria-label="${esc(`Battery ${num(lvl)} %, charging starts below ${startBelow} % and stops at ${stopAt} %`)}"><div style="width:${Math.max(0, Math.min(100, lvl))}%"></div><i class="mk a" style="left:${startBelow}%"></i><i class="mk b" style="left:${stopAt}%"></i></div>`
+      + `<span class="mkey" aria-hidden="true"><span><i class="a"></i>charging starts below ${startBelow} %</span><span><i class="b"></i>stops at ${stopAt} %</span></span>`
+      + (oldMin ? `<span class="oldtag">Read at ${this._hm(readAt)}, ${esc(dur(oldMin))} ago</span>` : "");
     const busy = this._s.busy === "check";
     return `<section><div class="sl">Power now</div><div class="grid g4">
       <div class="cell"><span class="lbl">Grid</span><span class="big">${grid}</span><span class="small">${esc(gridNote)}</span></div>
       <div class="cell"><span class="lbl">Battery AC output</span><span class="big">${acBig}</span><span class="small">${esc(acNote)}</span></div>
-      <div class="cell"><span class="lbl">Battery</span><span class="big">${num(lvl)}<span class="unit">%</span></span>${meter}<span class="small">${esc(battNote)}</span></div>
+      <div class="cell"><span class="lbl">Battery</span><span class="big${oldMin ? " old" : ""}">${num(lvl)}<span class="unit">%</span></span>${meter}<span class="small">${esc(battNote)}</span></div>
       <div class="cell"><span class="lbl">Charger outlet</span><span class="big">${chg}</span><span class="small">${esc(chgNote)}</span></div></div>
       <div class="band" style="border-top:0"><div class="row"><div class="grow"><div>Schedule · Volynoblenergo</div><div class="sub">${esc(schedLine)}</div></div>${
         s.use_schedule ? `<button class="btn sm" data-act="check"${busy ? " disabled" : ""}>${busy ? "Checking…" : "Check now"}</button>` : ""}</div></div></section>`;

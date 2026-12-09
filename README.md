@@ -181,6 +181,21 @@ added by hand on Devices, each with watts or the energy from its label and a
 room picked from Home Assistant's areas (or no area), and count as always on. With the grid on, the tab lists what the battery line draws
 now and what would move to the battery if the power went.
 
+## When the battery's readings go quiet
+
+The battery's cloud sometimes stops sending for a while (EcoFlow's does until its
+app is opened). While the battery gives or takes power its level and watts
+change every few minutes, so when neither has changed for 10 min the page greys
+the level out and says when it was read ("Read at 16:55, 55 min ago"), gives the
+time left as an end time from that reading, and adds the reading's time to the
+What's drawing count. "Battery won't last" stays quiet on such readings. During an
+outage, readings 15 min old are a problem ("The battery's readings are 55 min
+old", also the Readings old problem sensor); it clears with the next reading.
+With the battery idle, numbers that stand still are normal and nothing is marked.
+
+On the battery bar, the orange mark is where charging starts and the white one
+where it stops; the line under the bar names both.
+
 ## When the schedule changes
 
 If the provider takes a planned outage off the schedule after the battery's AC

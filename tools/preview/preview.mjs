@@ -9,6 +9,7 @@
  * --state     what the module is doing (see fixture.js); --problems all|none
  * --retry     with --state retrying: outage | no_cut | after_restore
  * --test      the test question under Settings › Who is asked: idle | waiting | answered | cancelled | expired
+ * --old       any value: the battery's readings are 55 min old
  * --click     a selector inside the page to click after it settles (repeatable, comma-separated)
  * --measure   a selector whose box is reported after the clicks (a popover)
  * --only      desktop | phone
@@ -37,7 +38,7 @@ const source = readFileSync(resolve(ROOT, "backup-power-page.js"), "utf8").repla
   /url\('\/backup_power\/frontend\/fonts\/([^']+)'\)/g,
   (_m, f) => `url('data:font/woff2;base64,${readFileSync(resolve(ROOT, "fonts", f)).toString("base64")}')`);
 const html = (page) => `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><body style="margin:0;background:#0E1012">
-<script>window.PREVIEW_STATE=${JSON.stringify(opt("state", "later"))};window.PREVIEW_PROBLEMS=${JSON.stringify(opt("problems", ""))};window.PREVIEW_RETRY=${JSON.stringify(opt("retry", "outage"))};window.PREVIEW_TEST=${JSON.stringify(opt("test", "idle"))};</script>
+<script>window.PREVIEW_STATE=${JSON.stringify(opt("state", "later"))};window.PREVIEW_PROBLEMS=${JSON.stringify(opt("problems", ""))};window.PREVIEW_RETRY=${JSON.stringify(opt("retry", "outage"))};window.PREVIEW_TEST=${JSON.stringify(opt("test", "idle"))};window.PREVIEW_OLD=${JSON.stringify(opt("old", ""))};</script>
 <script>${readFileSync(resolve(HERE, "fixture.js"), "utf8")}</script>
 <script>${page}</script>
 <backup-power-page></backup-power-page>

@@ -28,6 +28,7 @@ PROBLEM_KEYS = (
     "grid_undetectable",
     "health_low",
     "nobody_answered",
+    "readings_old",
 )
 
 NOT_CHARGING_AFTER = timedelta(minutes=5)
@@ -38,6 +39,16 @@ _AC_TIMEOUT_OFF = {"never", "0", "off"}
 AC_IDLE_BELOW_W = 20
 #: How long the output must sit below it before the warning shows: a blip is not a quiet line.
 AC_IDLE_WARN_AFTER = timedelta(minutes=5)
+#: With the battery giving or taking power its level and watts move every few minutes: neither moving
+#: for this long means its cloud has gone quiet (9 Dec 2026: nothing from 16:55 to 17:54).
+READINGS_OLD_AFTER = timedelta(minutes=10)
+#: ...and for this long during an outage, it is a problem.
+READINGS_OLD_PROBLEM = timedelta(minutes=15)
+
+
+def readings_old(at: datetime | None, active: bool, now: datetime, after: timedelta = READINGS_OLD_AFTER) -> bool:
+    """Whether the battery's readings are old: it gives or takes power, and nothing has moved for `after`."""
+    return active and at is not None and now - at >= after
 
 
 def timeout_minutes(value: str) -> float | None:
@@ -93,6 +104,9 @@ class ProblemContext:
     # whichever is lower. Near it, a battery that takes nothing has simply finished.
     level: float | None = None
     charge_limit: float | None = None
+    # When the battery's level or watts last changed, and whether it was giving or taking power then.
+    readings_at: datetime | None = None
+    readings_active: bool = False
 
 
 def _hm(t: datetime) -> str:
@@ -127,7 +141,19 @@ def evaluate(ctx: ProblemContext) -> list[Problem]:
         )
 
     w = ctx.next_window
-    if w is not None and ctx.runtime_min is not None:
+    old = readings_old(ctx.readings_at, ctx.readings_active, now)
+    if ctx.grid.state == "lost" and readings_old(ctx.readings_at, ctx.readings_active, now, READINGS_OLD_PROBLEM):
+        age = (now - ctx.readings_at).total_seconds() / 60
+        add(
+            "readings_old",
+            "warning",
+            f"The battery\u2019s readings are {_duration(age)} old",
+            f"EcoFlow\u2019s cloud has sent nothing new since {_hm(ctx.readings_at)}, so the level, the draw and "
+            "the time left are from then. Opening the EcoFlow app usually gets it sending again. "
+            "Clears by itself with the next reading.",
+        )
+    # A time left worked out from an old reading is no better than a glitched one: no warning on it.
+    if w is not None and ctx.runtime_min is not None and not old:
         # An outage already under way needs only what is left of it (8 Dec 2026: 194 min with 20 min
         # to go was weighed against the whole 3 h 30 min).
         during = w.start <= now

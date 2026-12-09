@@ -163,3 +163,19 @@ def test_the_three_moments_have_one_shape():
                  "Only when asking is on.", "DZ_MIN", 'key === "keep_after_min"', "min into the outage", "min of steady grid"):
         assert here in js, here
     assert "(set under Charging)" not in js
+
+
+def test_the_battery_bar_keys_its_two_charging_marks():
+    """0.5.4: the marks are told apart by colour and named on a key line under the bar."""
+    from pathlib import Path
+    js = (Path(__file__).parent.parent / "custom_components/backup_power/frontend/backup-power-page.js").read_text()
+    for here in ('class="mk a"', 'class="mk b"', 'class="mkey"', "charging starts below ${startBelow} %", "stops at ${stopAt} %"):
+        assert here in js, here
+
+
+def test_old_battery_readings_say_how_old_they_are():
+    """0.5.4: EcoFlow's cloud went quiet for an hour on 9 Dec; the page showed 82 % as current."""
+    from pathlib import Path
+    js = (Path(__file__).parent.parent / "custom_components/backup_power/frontend/backup-power-page.js").read_text()
+    for here in ("b.old", "Read at ${", "nothing new from EcoFlow’s cloud since", "from then", "Reading ${", 'class="oldtag"'):
+        assert here in js, here

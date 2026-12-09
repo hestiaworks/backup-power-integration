@@ -1510,3 +1510,36 @@ async def test_the_three_moments_settings_are_checked(hass, hass_storage, at_t0,
     assert (c.flow.settings.keep_after_min, c.flow.settings.back_after_min, c.flow.settings.off_ask) == (3, 10, False)
     for key, bad in (("keep_after_min", -1), ("keep_after_min", 61), ("back_after_min", 0), ("off_ask", "no")):
         assert await c.save_settings({key: bad}) == {key: f"invalid:{key}"}, (key, bad)
+
+
+async def test_readings_that_stop_moving_while_the_battery_runs_the_house_are_old(hass, hass_storage, at_t0, notify):
+    """9 Dec 2026: EcoFlow's cloud sent nothing for an hour; the page showed 82 % as if it were current."""
+    freezer = at_t0
+    storage(hass_storage, {"power_out_entity": "sensor.battery_out"})
+    Switches(hass)
+    house(hass, grid="unavailable", ac="on", level=82)
+    hass.states.async_set("sensor.battery_out", "294", {"unit_of_measurement": "W"})
+    entry, c = await start(hass, freezer)
+    await advance(hass, freezer, 150)
+    read = dt_util.utcnow()
+    assert c.data["battery"]["old"] is False
+    await advance(hass, freezer, 11 * 60)
+    b = c.data["battery"]
+    assert b["old"] is True and abs(dt_util.parse_datetime(b["read_at"]) - read).total_seconds() <= 150
+    assert problem(c, "readings_old") is None  # a problem only from 15 min
+    await advance(hass, freezer, 5 * 60)
+    assert problem(c, "readings_old") is not None
+    hass.states.async_set(LEVEL, "68", {"unit_of_measurement": "%"})
+    await advance(hass, freezer, 30)
+    assert c.data["battery"]["old"] is False and problem(c, "readings_old") is None
+
+
+async def test_an_idle_battery_standing_still_is_not_old(hass, hass_storage, at_t0, notify):
+    freezer = at_t0
+    storage(hass_storage, {"power_out_entity": "sensor.battery_out"})
+    Switches(hass)
+    house(hass, grid="on", ac="off", level=95)
+    hass.states.async_set("sensor.battery_out", "0", {"unit_of_measurement": "W"})
+    entry, c = await start(hass, freezer)
+    await advance(hass, freezer, 40 * 60)
+    assert c.data["battery"]["old"] is False

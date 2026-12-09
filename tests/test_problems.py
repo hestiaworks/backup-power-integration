@@ -41,6 +41,7 @@ OPEN = {
     "grid_undetectable": dict(grid=grid("unknown", True)),
     "health_low": dict(health=78),
     "nobody_answered": dict(last_nobody_answered=NOW - timedelta(hours=3)),
+    "readings_old": dict(grid=grid("lost"), readings_at=NOW - timedelta(minutes=16), readings_active=True),
 }
 CLOSED = {
     "wont_last": dict(next_window=WINDOW, runtime_min=210),
@@ -56,6 +57,7 @@ CLOSED = {
     "grid_undetectable": dict(grid=grid("unknown", False)),
     "health_low": dict(health=80),
     "nobody_answered": dict(last_nobody_answered=NOW - timedelta(hours=24)),
+    "readings_old": dict(grid=grid("lost"), readings_at=NOW - timedelta(minutes=14), readings_active=True),
 }
 
 
@@ -272,3 +274,24 @@ def test_wont_last_during_the_outage_counts_only_what_is_left_of_it():
     p = by_key(ctx(next_window=now_in, runtime_min=12, load_w=340))["wont_last"]
     assert p.title == "Battery won’t last this outage"
     assert p.detail == "At the current 340 W it has about 12 min; the outage is planned to end at 12:20, in 20 min."
+
+
+def test_old_readings_name_their_age_and_what_brings_them_back():
+    """9 Dec 2026: EcoFlow's cloud sent nothing from 16:55 to 17:54 while the battery ran the house."""
+    p = by_key(ctx(grid=grid("lost"), readings_at=NOW - timedelta(minutes=55), readings_active=True))["readings_old"]
+    assert p.severity == "warning"
+    assert p.title == "The battery’s readings are 55 min old"
+    assert "since 11:05" in p.detail and "EcoFlow app" in p.detail
+
+
+def test_old_readings_only_count_while_the_battery_runs_the_house():
+    old = NOW - timedelta(minutes=55)
+    assert "readings_old" not in by_key(ctx(readings_at=old, readings_active=True))  # grid there
+    assert "readings_old" not in by_key(ctx(grid=grid("lost"), readings_at=old, readings_active=False))  # idle: stands still
+    assert "readings_old" not in by_key(ctx(grid=grid("lost"), readings_at=None, readings_active=True))
+
+
+def test_wont_last_keeps_quiet_on_readings_ten_minutes_old():
+    now_in = Window(NOW - timedelta(hours=1), NOW + timedelta(hours=2), frozenset({"1"}))
+    assert "wont_last" in by_key(ctx(next_window=now_in, runtime_min=12, readings_at=NOW - timedelta(minutes=9), readings_active=True))
+    assert "wont_last" not in by_key(ctx(next_window=now_in, runtime_min=12, readings_at=NOW - timedelta(minutes=10), readings_active=True))

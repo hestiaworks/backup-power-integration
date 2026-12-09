@@ -13,6 +13,7 @@ PROBLEM_NAMES = {
     "schedule_stale": "Schedule stale", "battery_hot": "Battery hot", "battery_cold": "Battery cold",
     "charger_not_charging": "Charger not charging", "outlet_turns_on": "Outlet turns on",
     "grid_undetectable": "Grid undetectable", "health_low": "Health low", "nobody_answered": "Nobody answered",
+    "readings_old": "Readings old",
 }
 
 
