@@ -14,7 +14,7 @@ def _manifest() -> dict:
 def test_manifest_domain_and_version():
     manifest = _manifest()
     assert manifest["domain"] == "backup_power"
-    assert manifest["version"] == "0.5.4"
+    assert manifest["version"] == "0.5.5"
     assert manifest["config_flow"] is True
     assert manifest["integration_type"] == "service"
     assert manifest["iot_class"] == "cloud_polling"
