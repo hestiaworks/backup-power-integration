@@ -1543,3 +1543,34 @@ async def test_an_idle_battery_standing_still_is_not_old(hass, hass_storage, at_
     entry, c = await start(hass, freezer)
     await advance(hass, freezer, 40 * 60)
     assert c.data["battery"]["old"] is False
+
+
+async def test_power_back_is_logged_when_the_grid_came_back_not_when_the_wait_ended(hass, hass_storage, at_t0, notify):
+    """9 Dec 2026: the grid came back at 19:57; the log said "Power back" at 20:02, beside AC off,
+    so the 5 min of steady grid looked skipped."""
+    freezer = at_t0
+    w = Window(T0 + timedelta(minutes=30), T0 + timedelta(hours=3), frozenset({"2.1"}))
+    storage(hass_storage, {**ADDRESS})
+    Switches(hass)
+    house(hass)
+    entry, c = await start(hass, freezer, fetched([w]))
+    await advance(hass, freezer, 150)
+    await advance(hass, freezer, 18 * 60)  # AC on for the window
+    hass.states.async_set(GRID, "unavailable")
+    await advance(hass, freezer, 45)
+    assert await c.answer(c.data["question"]["id"], "keep", "Living room panel")
+    c.keeper.apply(fetched([]), dt_util.utcnow(), True)  # no more cuts today
+    await advance(hass, freezer, 30 * 60)
+    hass.states.async_set(GRID, "on")
+    back = dt_util.utcnow()
+    await advance(hass, freezer, 5 * 60 + 30)
+    assert c.data["state"] == "standby"
+    log = c.data["log"]
+    row = next(e for e in log if e["text"] == "Power back")
+    assert abs((dt_util.parse_datetime(row["at"]) - back).total_seconds()) <= 15
+    off = next(e for e in log if e["text"] == "Battery AC turned off")
+    back_hm = dt_util.as_local(dt_util.parse_datetime(row["at"])).strftime("%H:%M")
+    assert off["why"] == f"Grid steady for 5 min since {back_hm} · no outage due within an hour"
+    # the log stays in time order with the row dated back
+    ats = [dt_util.parse_datetime(e["at"]) for e in log]
+    assert ats == sorted(ats)

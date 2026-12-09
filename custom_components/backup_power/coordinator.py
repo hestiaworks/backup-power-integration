@@ -835,7 +835,10 @@ class BackupPowerCoordinator:
             )
             await self._log(done, "Battery AC turned on", why, "Schedule")
         elif a.reason == "after_restore":
-            await self._log(done, "Battery AC turned off", "Grid steady and no outage due within an hour", "Grid")
+            r = self.reading
+            since = f" since {hm(r.since)}" if r.state == "present" and r.since is not None else ""
+            await self._log(done, "Battery AC turned off",
+                            f"Grid steady for {s['back_after_min']} min{since} · no outage due within an hour", "Grid")
         return True
 
     async def _command_failed(self, done: datetime, a: AcOn | AcOff, error: str | None, retry: bool) -> None:
@@ -884,7 +887,9 @@ class BackupPowerCoordinator:
         why = f"Out {_duration(minutes)}"
         if a.level_at_end is not None:
             why += f" · battery {a.level_at_end:g} %"
-        await self._log(now, "Power back", why, "Grid")
+        # Dated when the grid came back, not when its steady wait ended (9 Dec 2026: back at 19:57,
+        # logged at 20:02 beside AC off, so the wait looked skipped).
+        await self._log(a.ended, "Power back", why, "Grid")
 
     async def _notice(self, a: Notice) -> None:
         level = a.data.get("level")

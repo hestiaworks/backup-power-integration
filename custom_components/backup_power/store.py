@@ -191,7 +191,11 @@ class HistoryStore:
         entry: dict[str, Any] = {"at": at, "kind": kind, "text": text}
         if why:
             entry["why"] = why
-        self._log.append(entry)
+        # Kept in time order: a row may be dated back (Power back, when the grid came back).
+        i = len(self._log)
+        while i and self._log[i - 1]["at"] > at:
+            i -= 1
+        self._log.insert(i, entry)
         cutoff = at - LOG_KEEP
         self._log = [e for e in self._log if e["at"] >= cutoff]
         self._save_later()
