@@ -99,6 +99,16 @@ def test_devices_added_by_hand_show_on_the_tab_and_are_edited_on_devices():
         assert here in js, here
 
 
+def test_a_hand_added_device_picks_its_room_from_home_assistant_areas():
+    """0.5.4: the room is a dropdown of Home Assistant's areas (or No area), not typed text; a room
+    typed before stays listed until another is picked."""
+    from pathlib import Path
+    js = (Path(__file__).parent.parent / "custom_components/backup_power/frontend/backup-power-page.js").read_text()
+    for here in ("this._dd(`manual:${i}:area`", '"No area"', "this._hass?.areas"):
+        assert here in js, here
+    assert 'data-field="manual:${i}:area"' not in js
+
+
 def test_settings_when_the_power_comes_back_asks_like_when_it_goes():
     """0.4.11: ask / wait for an answer / if nobody answers, as under When the power goes."""
     from pathlib import Path

@@ -135,6 +135,7 @@ section{min-width:0}
 .sw.box{height:10px;width:10px}
 .sw.dash{background:none;border-top:2px dashed var(--muted);height:0}
 .form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;padding:20px}
+.marea{min-width:0}.marea .dd{display:block}.marea .dd-btn{width:100%;overflow:hidden;text-overflow:ellipsis}
 .row.mdev{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) auto minmax(0,150px) 64px auto;gap:10px;align-items:center}
 @container page (max-width:760px){.row.mdev{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.row.mdev > .small{text-align:right}}
 .field{display:flex;flex-direction:column;gap:6px;min-width:0}
@@ -2330,9 +2331,10 @@ class BackupPowerPage extends HTMLElement {
     if (act === "dd") this._set({ openDd: this._s.openDd === v ? null : v, openInfo: null });
     else if (act === "dd-close") this._set({ openDd: null });
     else if (act === "dd-pick" && d && v.startsWith("manual:")) {
-      // A hand-added device's unit: manual:<index>:unit|<unit>.
-      const [field, unit] = v.split("|"), i = Number(field.split(":")[1]);
-      d.manual_devices = (d.manual_devices || []).map((m, j) => (j === i ? { ...m, unit } : m));
+      // A hand-added device's unit or room: manual:<index>:<unit|area>|<value>; a room may itself hold a "|".
+      const bar = v.indexOf("|"), [, idx, f] = v.slice(0, bar).split(":"), val = v.slice(bar + 1), i = Number(idx);
+      const change = f === "area" ? { area: val || null } : { unit: val };
+      d.manual_devices = (d.manual_devices || []).map((m, j) => (j === i ? { ...m, ...change } : m));
       this._set({ openDd: null });
     }
     else if (act === "dd-pick") { this._set({ openDd: null }); this._root.querySelector(".dd-btn")?.focus(); }
@@ -3678,6 +3680,13 @@ class BackupPowerPage extends HTMLElement {
 
   // ---- Settings -------------------------------------------------------
 
+  /** Home Assistant's areas by name, after No area; a room typed before 0.5.4 stays listed until another is picked. */
+  _areaOpts(cur) {
+    const names = Object.values(this._hass?.areas || {}).map((a) => a.name).filter(Boolean).sort((a, b) => a.localeCompare(b));
+    if (cur && !names.includes(cur)) names.unshift(cur);
+    return [["", "No area"], ...names.map((n) => [n, n])];
+  }
+
   /** What's drawing › Devices: devices on plain sockets of the battery line, added by hand. */
   _manualRows(d) {
     const list = d.manual_devices || [];
@@ -3686,7 +3695,7 @@ class BackupPowerPage extends HTMLElement {
     const avg = (m) => { const v = Number(m.value) || 0; return Math.round(m.unit === "kwh_month" ? v * 1000 / 730 : m.unit === "kwh_year" ? v * 1000 / 8760 : v); };
     const rows = list.map((m, i) => `<div class="row tall mdev">
       <input class="inp" data-field="manual:${i}:name" value="${esc(m.name)}" placeholder="Name" aria-label="Device name">
-      <input class="inp" data-field="manual:${i}:area" value="${esc(m.area || "")}" placeholder="Room (optional)" aria-label="${esc(m.name || "Device")}, room">
+      <div class="marea">${this._dd(`manual:${i}:area`, this._areaOpts(m.area), m.area || "", { aria: `${m.name || "Device"}, room` })}</div>
       ${this._num(`manual:${i}:value`, m.value, { step: 1, min: 0, max: MAX[m.unit] || 3000, unit: "", aria: `${m.name || "Device"}, ${m.unit === "w" ? "watts" : "energy"}` })}
       ${this._dd(`manual:${i}:unit`, UNITS, m.unit, { aria: `${m.name || "Device"}, unit` })}
       <span class="small">${m.unit === "w" ? "" : `≈${avg(m)} W`}</span>

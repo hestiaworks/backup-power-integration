@@ -251,6 +251,7 @@
     states,
     entities: { [ent.ac]: { entity_id: ent.ac, device_id: "dev_battery" } },
     devices: { dev_battery: { id: "dev_battery", name: "DELTA 2 Max", name_by_user: null }, dev_phone: { id: "dev_phone", name: "iPhone Taras", name_by_user: null }, dev_pixel: { id: "dev_pixel", name: "Pixel Kitchen", name_by_user: null } },
+    areas: Object.fromEntries(["Kitchen", "Living Room", "Bedroom", "Hallway", "Utility room"].map((n) => [n.toLowerCase().replace(/ /g, "_"), { area_id: n.toLowerCase().replace(/ /g, "_"), name: n }])),
     services: { notify: { mobile_app_iphone_taras: {}, mobile_app_pixel_kitchen: {} }, nspanel_companion: { notify: {} } },
     connection: { subscribeMessage: async (cb) => { window.__push = (patch) => cb({ ...data, ...(patch || {}) }); setTimeout(() => cb(data), 0); const keep = setInterval(() => cb(data), 15000); return () => clearInterval(keep); } },
     config: { time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone },

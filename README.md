@@ -177,8 +177,8 @@ the tab (⋯ on its row, or the eye on Devices); its draw then stays in "not
 accounted for". Zigbee2MQTT's own bridge is left out without asking.
 
 Devices on plain sockets of the battery line (a fridge, routers, a camera) are
-added by hand on Devices, each with watts or the energy from its label, and
-count as always on. With the grid on, the tab lists what the battery line draws
+added by hand on Devices, each with watts or the energy from its label and a
+room picked from Home Assistant's areas (or no area), and count as always on. With the grid on, the tab lists what the battery line draws
 now and what would move to the battery if the power went.
 
 ## When the schedule changes
