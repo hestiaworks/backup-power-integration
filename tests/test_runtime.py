@@ -1,39 +1,33 @@
-"""The battery's own time left, checked against its charge and load."""
+"""The battery's own time left is shown as it is (0.5.6).
 
-from custom_components.backup_power.view import RuntimeCheck
+0.5.0–0.5.5 second-guessed it against Wh-per-percent learned from earlier readings. On 10 Dec 2026 it
+learned from readings taken with the grid on (AC on before a planned cut, ~3900 min left at ~400 W),
+then threw away the battery's correct 227 min at 87 % and 448 W and showed 71 h 43 min instead.
+The case it was built for (8 Dec, 46 min at 70 %) was a short high draw frozen by the cloud's
+silence, which the old-readings rule and the hold on "won't last" now cover.
+"""
 
+from datetime import timedelta
 
-def test_a_time_left_far_below_what_the_charge_gives_is_replaced():
-    """8 Dec 2026: 285 min at 76 % and 337 W, then 46 min at 70 % and the same load (a 370 Wh battery,
-    for a moment), then 232 min at 60 %. The 46 raised "won't last" for 40 minutes."""
-    rc = RuntimeCheck()
-    assert rc.minutes(285, 76, 337, None) == 285
-    assert rc.minutes(270, 73, 337, None) == 270
-    got = rc.minutes(46, 70, 337, None)
-    assert 250 < got < 270  # 70 % of what the battery showed it holds, at 337 W
-    assert rc.minutes(232, 60, 339, None) == 232
+import pytest
 
-
-def test_with_one_reading_only_nothing_is_second_guessed():
-    rc = RuntimeCheck()
-    assert rc.minutes(46, 70, 337, None) == 46
+from .test_coordinator import advance, house, start, storage, Switches, GRID, LEVEL, at_t0, notify  # noqa: F401
 
 
-def test_a_capacity_from_settings_is_the_reference_at_once():
-    rc = RuntimeCheck()
-    assert round(rc.minutes(46, 70, 337, 2048)) == round(0.7 * 2048 / 337 * 60)
-
-
-def test_a_bigger_load_shortens_it_honestly():
-    rc = RuntimeCheck()
-    rc.minutes(285, 76, 337, None)
-    rc.minutes(270, 73, 337, None)
-    assert rc.minutes(60, 70, 1400, None) == 60  # 1.4 kW: 60 min is what 70 % gives
-
-
-def test_little_or_no_load_or_no_level_is_taken_as_read():
-    rc = RuntimeCheck()
-    rc.minutes(285, 76, 337, None)
-    rc.minutes(270, 73, 337, None)
-    assert rc.minutes(46, 70, 20, None) == 46
-    assert rc.minutes(46, None, 337, None) == 46
+async def test_time_left_is_the_batterys_own_even_after_readings_with_the_grid_on(hass, hass_storage, at_t0, notify):
+    freezer = at_t0
+    storage(hass_storage, {"power_out_entity": "sensor.battery_out", "time_left_entity": "sensor.battery_left"})
+    Switches(hass)
+    house(hass, grid="on", ac="on", level=95)
+    entry, c = await start(hass, freezer)
+    await advance(hass, freezer, 150)
+    for left, out in ((3959, 400), (3748, 420), (3866, 390), (4067, 410)):  # 14:50–14:55, grid on
+        hass.states.async_set("sensor.battery_out", str(out), {"unit_of_measurement": "W"})
+        hass.states.async_set("sensor.battery_left", str(left), {"unit_of_measurement": "min", "device_class": "duration"})
+        await advance(hass, freezer, 60)
+    hass.states.async_set(GRID, "unavailable")
+    hass.states.async_set(LEVEL, "87", {"unit_of_measurement": "%"})
+    hass.states.async_set("sensor.battery_out", "448", {"unit_of_measurement": "W"})
+    hass.states.async_set("sensor.battery_left", "227", {"unit_of_measurement": "min", "device_class": "duration"})
+    await advance(hass, freezer, 60)
+    assert c.data["battery"]["runtime_min"] == pytest.approx(227)

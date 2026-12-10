@@ -193,6 +193,10 @@ outage, readings 15 min old are a problem ("The battery's readings are 55 min
 old", also the Readings old problem sensor); it clears with the next reading.
 With the battery idle, numbers that stand still are normal and nothing is marked.
 
+The time left is the battery's own figure, as it reports it. It drops for as long
+as something big runs (a kettle), so "Battery won't last" shows only once it has
+held for 5 minutes.
+
 On the battery bar, the orange mark is where charging starts and the white one
 where it stops; the line under the bar names both.
 

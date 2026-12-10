@@ -295,3 +295,26 @@ def test_wont_last_keeps_quiet_on_readings_ten_minutes_old():
     now_in = Window(NOW - timedelta(hours=1), NOW + timedelta(hours=2), frozenset({"1"}))
     assert "wont_last" in by_key(ctx(next_window=now_in, runtime_min=12, readings_at=NOW - timedelta(minutes=9), readings_active=True))
     assert "wont_last" not in by_key(ctx(next_window=now_in, runtime_min=12, readings_at=NOW - timedelta(minutes=10), readings_active=True))
+
+
+def test_wont_last_shows_only_once_it_has_held_five_minutes():
+    """8 Dec 2026: a kettle's few minutes (46 min left at that moment) is no reason to warn."""
+    from custom_components.backup_power.problems import Problem, held
+
+    def found():
+        return [Problem("wont_last", "warning", "Battery won’t last this outage", "", NOW)]
+
+    pending = {}
+    assert held(found(), pending, NOW) == []
+    assert held(found(), pending, NOW + timedelta(minutes=4)) == []
+    assert [p.key for p in held(found(), pending, NOW + timedelta(minutes=5))] == ["wont_last"]
+    # it passes: the wait starts over next time
+    assert held([], pending, NOW + timedelta(minutes=6)) == [] and pending == {}
+    assert held(found(), pending, NOW + timedelta(minutes=7)) == []
+
+
+def test_other_problems_are_not_held():
+    from custom_components.backup_power.problems import Problem, held
+
+    p = Problem("battery_hot", "warning", "Battery hot · 47 °C", "", NOW)
+    assert held([p], {}, NOW) == [p]

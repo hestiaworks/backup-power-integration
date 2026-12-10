@@ -46,6 +46,27 @@ READINGS_OLD_AFTER = timedelta(minutes=10)
 READINGS_OLD_PROBLEM = timedelta(minutes=15)
 
 
+#: A problem that shows only once it has held this long. "Won't last" follows the battery's own time
+#: left, which drops for as long as a kettle runs (8 Dec 2026: 46 min at 70 % for a moment).
+HOLD = {"wont_last": timedelta(minutes=5)}
+
+
+def held(found: list[Problem], pending: dict[str, datetime], now: datetime) -> list[Problem]:
+    """`found` without the held problems that haven't lasted their hold yet; `pending` keeps since when."""
+    keys = {p.key for p in found}
+    for k in list(pending):
+        if k not in keys:
+            del pending[k]
+    out = []
+    for p in found:
+        if p.key in HOLD:
+            first = pending.setdefault(p.key, now)
+            if now - first < HOLD[p.key]:
+                continue
+        out.append(p)
+    return out
+
+
 def readings_old(at: datetime | None, active: bool, now: datetime, after: timedelta = READINGS_OLD_AFTER) -> bool:
     """Whether the battery's readings are old: it gives or takes power, and nothing has moved for `after`."""
     return active and at is not None and now - at >= after

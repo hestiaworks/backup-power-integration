@@ -36,7 +36,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from .flow import CloseQuestion, Question
-from .problems import AC_IDLE_BELOW_W, ProblemContext, evaluate, readings_old
+from .problems import AC_IDLE_BELOW_W, ProblemContext, evaluate, held, readings_old
 from .volyn import Window
 
 if TYPE_CHECKING:
@@ -125,54 +125,17 @@ def reachable(hass: HomeAssistant, s: dict) -> bool:
     )
 
 
-class RuntimeCheck:
-    """The battery's own time left, checked against its charge and load.
-
-    EcoFlow's cloud now and then sends a time left far too low: 8 Dec 2026, 46 min at 70 % and 337 W,
-    between 285 min at 76 % and 232 min at 60 % at the same load, and "won't last" stood for 40 minutes.
-    Each reading under load says how many Wh the battery holds per percent; one that says less than
-    half of what the battery has shown (or of the capacity in Settings) is replaced by that figure's
-    own estimate. Until two readings agree, and with little load, a reading is taken as it is.
-    """
-
-    MIN_LOAD_W = 50.0  # under this, the battery's figure swings into the thousands of minutes anyway
-    KEEP = 6
-
-    def __init__(self) -> None:
-        self._seen: list[float] = []
-        self._last: tuple | None = None
-
-    def _ref(self, cap_wh: float | None) -> float | None:
-        if cap_wh:
-            return cap_wh / 100
-        if len(self._seen) < 2:
-            return None
-        xs = sorted(self._seen)
-        return xs[len(xs) // 2]
-
-    def minutes(self, left: float, level: float | None, out_w: float | None, cap_wh: float | None) -> float:
-        if level is None or level <= 0 or out_w is None or out_w < self.MIN_LOAD_W:
-            return left
-        per_pct = left * out_w / 60 / level
-        ref = self._ref(cap_wh)
-        if ref is not None and per_pct < ref / 2:
-            return level * ref / out_w * 60
-        if (left, level, out_w) != self._last and (ref is None or per_pct <= ref * 2):
-            self._seen = (self._seen + [per_pct])[-self.KEEP:]
-            self._last = (left, level, out_w)
-        return left
-
-
-def runtime_min(hass: HomeAssistant, s: dict, level: float | None, check: RuntimeCheck | None = None) -> float | None:
-    """Time left entity (checked against the charge and load, see RuntimeCheck); else level × capacity
-    / power out; else unknown.
+def runtime_min(hass: HomeAssistant, s: dict, level: float | None) -> float | None:
+    """The battery's own time left, as it is; else level × capacity / power out; else unknown.
 
     A time left of 0 is not trusted: EcoFlow reports 0 whenever nothing draws from the battery.
+    Not second-guessed (0.5.0–0.5.5 did, from Wh-per-percent learned off earlier readings; on 10 Dec 2026
+    it learned from grid-on readings and showed 71 h 43 min for the battery's correct 227 min).
     """
     left = minutes_of(state_of(hass, s, "time_left_entity"))
     cap, out = s.get("capacity_wh"), to_float(state_of(hass, s, "power_out_entity"))
     if left is not None and left > 0:
-        return left if check is None else check.minutes(left, level, out, cap)
+        return left
     if level is None or not cap or out is None or out <= 0:
         return None
     return level / 100 * cap / out * 60
@@ -328,7 +291,7 @@ def problems(c: BackupPowerCoordinator, now: datetime, level: float | None, runt
         thresholds={"hot_c": s["battery_hot_c"], "cold_c": s["battery_cold_c"],
                     "health_pct": s["battery_health_pct"]},
     )
-    found = evaluate(ctx)
+    found = held(evaluate(ctx), c.problem_pending, local(now))
     keys = {p.key for p in found}
     for p in found:
         c.problem_since.setdefault(p.key, p.since)
@@ -342,7 +305,7 @@ def problems(c: BackupPowerCoordinator, now: datetime, level: float | None, runt
 def build_data(c: BackupPowerCoordinator, now: datetime) -> dict[str, Any]:
     hass, s = c.hass, c.settings
     level, ac = to_float(state_of(hass, s, "level_entity")), switch_of(hass, s, "ac_entity")
-    runtime = runtime_min(hass, s, level, c.runtime_check)
+    runtime = runtime_min(hass, s, level)
     q, r = c.flow.question, c.reading
     read_at, active = battery_readings(hass, s)
     day = dt_util.start_of_local_day(now)
