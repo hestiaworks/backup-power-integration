@@ -336,7 +336,7 @@ async def ws_settings_save(hass, connection, msg) -> None:
 async def ws_find_queue(hass, connection, msg) -> None:
     result = await _runtime(hass).coordinator.find_queue(
         {"city": msg["city"], "street": msg["street"], "house": msg["house"]})
-    day = dt_util.start_of_local_day(dt_util.utcnow())
+    day = dt_util.start_of_local_day()  # today in HA's time zone (a UTC datetime would give its UTC date)
     tomorrow, after = day + timedelta(days=1), day + timedelta(days=2)
     connection.send_result(msg["id"], {
         "ok": result.ok, "error": result.error, "updated_at": iso(result.updated_at),

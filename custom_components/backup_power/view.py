@@ -308,7 +308,8 @@ def build_data(c: BackupPowerCoordinator, now: datetime) -> dict[str, Any]:
     runtime = runtime_min(hass, s, level)
     q, r = c.flow.question, c.reading
     read_at, active = battery_readings(hass, s)
-    day = dt_util.start_of_local_day(now)
+    # start_of_local_day takes a datetime's own date: from UTC that is yesterday until 02:00 in Kyiv.
+    day = dt_util.start_of_local_day(dt_util.as_local(now))
     tomorrow, after = day + timedelta(days=1), day + timedelta(days=2)
     windows = c.windows()
     good, last = c.keeper.last_good(), c.keeper.last_result()

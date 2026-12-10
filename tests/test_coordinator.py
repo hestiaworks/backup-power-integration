@@ -1574,3 +1574,21 @@ async def test_power_back_is_logged_when_the_grid_came_back_not_when_the_wait_en
     # the log stays in time order with the row dated back
     ats = [dt_util.parse_datetime(e["at"]) for e in log]
     assert ats == sorted(ats)
+
+
+async def test_just_after_midnight_today_is_the_new_day(hass, hass_storage, freezer, notify):
+    """11 Dec 2026, 00:05 in Kyiv: today's 10:00–13:30 cut showed under no day; "today" was still
+    10 Dec, because the day was taken from the UTC time (22:05)."""
+    from zoneinfo import ZoneInfo
+
+    await hass.config.async_set_time_zone("Europe/Kyiv")
+    kyiv = ZoneInfo("Europe/Kyiv")
+    freezer.move_to(datetime(2026, 12, 11, 0, 5, tzinfo=kyiv))
+    w = Window(datetime(2026, 12, 11, 10, 0, tzinfo=kyiv), datetime(2026, 12, 11, 13, 30, tzinfo=kyiv), frozenset({"2.2"}))
+    storage(hass_storage, {**ADDRESS})
+    Switches(hass)
+    house(hass)
+    entry, c = await start(hass, freezer, fetched([w], now=dt_util.utcnow()))
+    await advance(hass, freezer, 30)
+    assert [x["start"][:16] for x in c.data["windows_today"]] == ["2026-12-11T10:00"]
+    assert c.data["windows_tomorrow"] == []
