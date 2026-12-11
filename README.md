@@ -213,7 +213,9 @@ often near a planned outage** (`near_checks`, on by default) the schedule is
 also read 15, 10 and 5 minutes before each planned start and 5, 10 and 15
 minutes after it. When an outage is taken off within 30 minutes of its start,
 the schedule is read every `near_removed_every_min` minutes (10) until its old
-end. The log says what each read changed: a new outage, one taken off, one
+end. When the power comes back after a cut, the schedule is read at once and
+again 15 minutes later: the provider often corrects it after a cut that ended
+early. The log says what each read changed: a new outage, one taken off, one
 with a new end.
 
 ## When the site asks for a browser check

@@ -1592,3 +1592,26 @@ async def test_just_after_midnight_today_is_the_new_day(hass, hass_storage, free
     await advance(hass, freezer, 30)
     assert [x["start"][:16] for x in c.data["windows_today"]] == ["2026-12-11T10:00"]
     assert c.data["windows_tomorrow"] == []
+
+
+async def test_the_schedule_is_read_again_when_the_power_comes_back_and_15_min_later(hass, hass_storage, at_t0, notify):
+    """11 Dec 2026: the cut ended at 11:15, 2 h 15 min before the planned 13:30; the provider changed the
+    schedule after the fact, and it was only seen at the next regular read."""
+    freezer = at_t0
+    storage(hass_storage, {**ADDRESS})
+    Switches(hass)
+    house(hass, ac="on")
+    entry, c = await start(hass, freezer)
+    await advance(hass, freezer, 150)
+    hass.states.async_set(GRID, "unavailable")
+    await advance(hass, freezer, 120)
+    reads = c.source.fetch.await_count
+    hass.states.async_set(GRID, "on")
+    await advance(hass, freezer, 30)
+    assert c.source.fetch.await_count == reads + 1  # at once
+    await advance(hass, freezer, 14 * 60)
+    assert c.source.fetch.await_count == reads + 1
+    await advance(hass, freezer, 90)
+    assert c.source.fetch.await_count == reads + 2  # and 15 min later
+    await advance(hass, freezer, 7 * 60)  # 28 min since start: before the regular read at 30
+    assert c.source.fetch.await_count == reads + 2  # nothing more until the regular read

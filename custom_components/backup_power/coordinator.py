@@ -117,6 +117,10 @@ def charge_hold(state: State, ac: bool | None, s: dict) -> bool:
     return s.get("charge_ac_kept", "anyway") == "wait"
 
 
+#: After the power comes back the schedule is read at once and once more this much later.
+BACK_RECHECK = timedelta(minutes=15)
+
+
 class BackupPowerCoordinator:
     def __init__(
         self, hass: HomeAssistant, entry: ConfigEntry, store: BackupPowerStore, history: HistoryStore
@@ -496,9 +500,15 @@ class BackupPowerCoordinator:
             s = self.settings
             inputs = self._grid_inputs()
             await self._ask_directly(now, inputs, switch_of(self.hass, s, "ac_entity"))
+            was = self.reading.state
             self.reading = self.detector.update(now, replace(inputs, silent_since=self.quick.silent_since))
             if not s.get("grid_entity"):
                 self.reading = replace(self.reading, undetectable=False)  # nothing picked yet
+            if was == "lost" and self.reading.state == "present" and s["use_schedule"] and self._address() is not None:
+                # The provider often corrects the schedule after a cut ends early (11 Dec 2026): read it
+                # now, and once more BACK_RECHECK later (_plan_near).
+                self._back_at = now
+                self._spawn(self.check_schedule())
             level = to_float(state_of(self.hass, s, "level_entity"))
             ac = switch_of(self.hass, s, "ac_entity")
             self.flow.recheck_ready = self._recheck_ready(now)
@@ -1182,6 +1192,13 @@ class BackupPowerCoordinator:
             return
         at = next_check(self.windows(), self._watched if s["near_checks"] else [], now,
                         self._last_read, s["near_checks"], s["near_removed_every_min"])
+        back = getattr(self, "_back_at", None)
+        if back is not None:
+            follow = back + BACK_RECHECK
+            if follow <= now:
+                self._back_at = None
+            elif at is None or follow < at:
+                at = follow
         if at is None:
             return
         self._near_at = at
