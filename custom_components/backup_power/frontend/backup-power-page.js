@@ -213,6 +213,7 @@ section{min-width:0}
 .nx{border:1px solid var(--line);background:var(--surface);padding:20px;display:flex;flex-wrap:wrap;align-items:center;gap:12px 24px}
 .nx.warn{box-shadow:inset 4px 0 0 var(--pending)}
 .nx.crit{box-shadow:inset 4px 0 0 var(--danger)}
+.nx.back{box-shadow:inset 4px 0 0 var(--muted)}
 .nx .when{display:flex;flex-direction:column;gap:6px;flex:1 1 300px;min-width:0}
 .nx .time{font:700 36px/1.05 Barlow}
 .nx.warn .time{color:var(--pending)}
@@ -2896,13 +2897,21 @@ class BackupPowerPage extends HTMLElement {
     return `<section><div class="sl">Problems <span class="est">· ${ps.length} open · each is also a problem sensor in Home Assistant</span></div><div class="band">${rows || none}</div></section>`;
   }
 
+  /** The last real cut of today that began within planned window `w` (or up to 30 min before it, as
+   *  the provider says times can be that far off) and has ended: [start, end] in seconds, or null. */
+  _backEarly(d, w) {
+    const ws = T(w.start), we = T(w.end);
+    const cuts = (d.actual_today || []).filter((o) => o.end && T(o.start) >= ws - 1800 && T(o.start) < we).map((o) => [T(o.start), T(o.end)]);
+    return d.grid?.state === "present" && cuts.length ? cuts[cuts.length - 1] : null;
+  }
+
   /** The next outage card: orange later today, red within the hour and during, grey tomorrow, green with nothing planned. */
   _nextCard(d) {
     const now = Date.now() / 1000, s = this._saved(), b = d.battery || {}, sch = d.schedule || {};
     const lvl = b.level, rt = b.runtime_min, pout = b.power_out;
     const qs = this._queues();
     const lead = s.lead_min ?? 10;
-    let c;
+    let c, cut;
     const w = d.next_window;
     const readAt = T(b.read_at), oldMin = b.old && readAt ? Math.max(1, Math.round((now - readAt) / 60)) : null;
     const battFact = (tail) => (lvl == null ? null : `Battery ${num(lvl)} %${oldMin ? ` at ${this._hm(readAt)}` : ""}${rt ? ` — ${tail}` : ""}.`);
@@ -2928,6 +2937,20 @@ class BackupPowerPage extends HTMLElement {
       c = { title: "Planned outage", lbl: "Planned · checking the grid", time: this._win(w), sub: `${qs ? `Queue ${qs} · ` : ""}${started && now - T(started) < 900 ? `Home Assistant started at ${this._hm(T(started))}; the grid is read again within a few minutes` : "the grid device can’t be read for a moment"}`,
         facts: [b.ac_on ? "AC is on." : "AC is off.", "Nothing is decided until the grid is read."],
         shift: true, pill: "Checking", pillCls: "status waiting", cls: "nx" };
+    } else if (w && T(w.start) <= now && T(w.end) > now && (cut = this._backEarly(d, w))) {
+      // A real cut began within the window (or up to 30 min before it) and the power is back already.
+      const [ca, cb] = cut;
+      const end = this._end(T(w.end), this._dayBounds(T(w.start))[1]);
+      const off = this._lastLog(/^Battery AC turned off$/);
+      const acFact = d.question?.kind === "off" ? "Asking whether to turn AC off."
+        : b.ac_on === false ? (off && T(off.at) >= cb ? `AC turned off at ${this._hm(T(off.at))}, the grid was steady.` : "AC is off.")
+          : s.back_ask ? `You’re asked about AC once the grid has been steady for ${s.back_after_min ?? 5} min.`
+            : s.back_answer === "keep" ? "AC stays on after the outage, as set."
+              : `AC turns off once the grid has been steady for ${s.back_after_min ?? 5} min.`;
+      c = { title: "Planned outage", lbl: "Planned · power back early", time: this._win(w),
+        sub: `${qs ? `Queue ${qs} · ` : ""}out ${this._hm(ca)}–${this._hm(cb)} (${dur((cb - ca) / 60)}) · planned until ${end}`,
+        facts: [acFact, `It may go off again before ${end}.`],
+        shift: true, pill: "Back early", pillCls: "status offline", cls: "nx back" };
     } else if (w && T(w.start) <= now) {
       // The planned outage has started on the schedule, but the power is still on.
       const late = (now - T(w.start)) / 60;

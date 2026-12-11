@@ -179,3 +179,13 @@ def test_old_battery_readings_say_how_old_they_are():
     js = (Path(__file__).parent.parent / "custom_components/backup_power/frontend/backup-power-page.js").read_text()
     for here in ("b.old", "Read at ${", "nothing new from EcoFlow’s cloud since", "from then", "Reading ${", 'class="oldtag"'):
         assert here in js, here
+
+
+def test_a_planned_outage_that_ended_early_says_so():
+    """0.5.8: 11 Dec 2026 the power was out 10:05–11:15 of a planned 10:00–13:30, and the card said
+    "Planned · hasn't started" / "Didn't come yet" for the rest of the window."""
+    from pathlib import Path
+    js = (Path(__file__).parent.parent / "custom_components/backup_power/frontend/backup-power-page.js").read_text()
+    for here in ("Planned · power back early", "Back early", "d.actual_today", "It may go off again before ",
+                 'cls: "nx back"', ".nx.back{"):
+        assert here in js, here

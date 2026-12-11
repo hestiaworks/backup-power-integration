@@ -5,7 +5,7 @@
 //   asking-off   the planned outage didn't come, asking to turn AC off
 //   retrying     out, turning AC off failed and is being retried  after     back after the outage, charging
 //   nothing      nothing planned today or tomorrow                stale     the schedule site doesn't answer
-//   unconfigured the devices are not picked yet
+//   unconfigured the devices are not picked yet          back-early  out 75 min of a planned cut, back 3 min ago, AC on
 // window.PREVIEW_PROBLEMS = "all" shows every problem in the catalogue; window.PREVIEW_RETRY picks
 // the reason of the retried turn-off (outage, no_cut, after_restore). window.PREVIEW_TEST is the
 // test question under Settings › Who is asked: idle, waiting, answered, cancelled or expired.
@@ -30,7 +30,7 @@
   const W = {
     later: [now + 100 * min, now + 310 * min], armed: [now + 6 * min, now + 216 * min], "asking-keep": [now - 4 * min, now + 206 * min],
     "on-battery": [now - 70 * min, now + 140 * min], retrying: [now - 20 * min, now + 190 * min], "asking-off": [now - 31 * min, now + 179 * min], restarted: [now - 87 * min, now + 123 * min],
-    after: [now + 17 * hour, now + 20.5 * hour], stale: [now + 100 * min, now + 310 * min], unconfigured: [now + 100 * min, now + 310 * min],
+    after: [now + 17 * hour, now + 20.5 * hour], "back-early": [now - 80 * min, now + 130 * min], stale: [now + 100 * min, now + 310 * min], unconfigured: [now + 100 * min, now + 310 * min],
   }[STATE];
   const morning = [at(today, 9), at(today, 11, 30)];
   if (STATE === "nothing") { windowsToday = []; windowsTomorrow = []; next = null; }
@@ -100,7 +100,7 @@
     drawing: STATE === "on-battery" ? DRAW_OUT : DRAW_IDLE,
     grid: { state: STATE === "unconfigured" || STATE === "restarted" ? "unknown" : out ? "lost" : "present", since: iso(out ? outSince : STATE === "after" ? now - 18 * min : at(today, 11, 34)), undetectable: false, outage: out, outage_since: out ? iso(outSince) : null },
     note: STATE === "on-battery" ? { started: iso(outSince), planned: true, decision: "keep", answered_by: "Living room panel" } : null,
-    battery: { level, ac_on: ["armed", "asking-keep", "on-battery", "asking-off", "retrying"].includes(STATE), runtime_min: out ? (STATE === "on-battery" ? 260 : 365) : pin ? null : 350,
+    battery: { level, ac_on: ["armed", "asking-keep", "on-battery", "asking-off", "retrying", "back-early"].includes(STATE), runtime_min: out ? (STATE === "on-battery" ? 260 : 365) : pin ? null : 350,
       power_in: pin, power_out: pout, battery_temp: STATE === "on-battery" ? 33 : 29, inverter_temp: out ? 41 : 31, health: 100, cycles: 20,
       time_to_full: pin ? (STATE === "after" ? 65 : 25) : null, time_left: null, max_charge: 95, min_discharge: 0, ac_timeout: "30", connection: STATE === "retrying" ? "offline" : "online",
       reachable: STATE !== "retrying", unreachable_since: STATE === "retrying" ? iso(now - 8 * min) : null, last_seen: iso(STATE === "retrying" ? now - 8 * min : now - 40),
@@ -110,6 +110,7 @@
       read_at: iso(window.PREVIEW_OLD ? now - 55 * min : now - 40), old: !!window.PREVIEW_OLD },
     charging: { entity: "switch.charger_outlet", outlet_on: pin > 0, commanding: false, last_commanded: "on", override: null, prev_level: level },
     next_window: next, windows_today: windowsToday, windows_tomorrow: windowsTomorrow,
+    actual_today: STATE === "back-early" ? [{ start: iso(now - 75 * min), end: iso(now - 3 * min) }] : [],
     schedule: { use: true, ok: STATE !== "stale", fetched_at: iso(now - 15 * min), updated_at: iso(at(today, 14)), error: STATE === "stale" ? "energy.volyn.ua didn’t answer in 30 s" : null,
       stale: STATE === "stale", stale_since: STATE === "stale" ? iso(now - 195 * min) : null, last_good_at: iso(STATE === "stale" ? now - 225 * min : now - 15 * min), rows_found: 66, queues: ["2.1"] },
     problems, counts: { outages_today: out ? 2 : 1, outages_this_month: 6, hours_off_this_month: 14.5 }, log: L,
