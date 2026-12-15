@@ -189,3 +189,13 @@ def test_a_planned_outage_that_ended_early_says_so():
     for here in ("Planned · power back early", "Back early", "d.actual_today", "It may go off again before ",
                  'cls: "nx back"', ".nx.back{"):
         assert here in js, here
+
+
+def test_a_planned_outage_running_past_its_end_stays_planned():
+    """0.5.9: 15 Dec 2026 the 08:30–12:00 cut lasted until 12:10, and from 12:00 the Outage now card
+    said "Unplanned · Not on the schedule" and the Grid tile "not planned": both only looked at the
+    next window. The outage's own window (planned_window) still names it."""
+    from pathlib import Path
+    js = (Path(__file__).parent.parent / "custom_components/backup_power/frontend/backup-power-page.js").read_text()
+    for here in ("d.planned_window", "${dur(overMin)} over", "Planned · since taken off the schedule", 'd.note?.planned ? "planned"'):
+        assert here in js, here

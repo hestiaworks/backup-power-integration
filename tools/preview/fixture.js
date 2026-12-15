@@ -30,19 +30,21 @@
   const W = {
     later: [now + 100 * min, now + 310 * min], armed: [now + 6 * min, now + 216 * min], "asking-keep": [now - 4 * min, now + 206 * min],
     "on-battery": [now - 70 * min, now + 140 * min], retrying: [now - 20 * min, now + 190 * min], "asking-off": [now - 31 * min, now + 179 * min], restarted: [now - 87 * min, now + 123 * min],
-    after: [now + 17 * hour, now + 20.5 * hour], "back-early": [now - 80 * min, now + 130 * min], stale: [now + 100 * min, now + 310 * min], unconfigured: [now + 100 * min, now + 310 * min],
+    after: [now + 17 * hour, now + 20.5 * hour], "back-early": [now - 80 * min, now + 130 * min], stale: [now + 100 * min, now + 310 * min], over: [now + 200 * min, now + 410 * min], unconfigured: [now + 100 * min, now + 310 * min],
   }[STATE];
   const morning = [at(today, 9), at(today, 11, 30)];
+  // "over": a planned outage still out 10 min past its planned end (15 Dec 2026).
+  const OVER = win(now - 220 * min, now - 10 * min);
   if (STATE === "nothing") { windowsToday = []; windowsTomorrow = []; next = null; }
   else {
     const [a, b] = W;
     next = win(a, b);
-    windowsToday = [win(...morning), ...(midnight(a) === today ? [next] : [])];
+    windowsToday = [win(...morning), ...(STATE === "over" ? [OVER] : []), ...(midnight(a) === today ? [next] : [])];
     windowsTomorrow = [win(at(tomorrow, 13), at(tomorrow, 16, 30)), win(at(tomorrow, 20), at(tomorrow, 23, 30))];
     if (midnight(a) === tomorrow) next = windowsTomorrow[0];
   }
-  const out = ["asking-keep", "on-battery", "retrying"].includes(STATE) && !(STATE === "retrying" && RETRY !== "outage");
-  const outSince = { "asking-keep": now - 60, "on-battery": now - 67 * min, retrying: now - 18 * min }[STATE];
+  const out = ["asking-keep", "on-battery", "retrying", "over"].includes(STATE) && !(STATE === "retrying" && RETRY !== "outage");
+  const outSince = { "asking-keep": now - 60, "on-battery": now - 67 * min, retrying: now - 18 * min, over: now - 215 * min }[STATE];
   const log = (t, kind, text, why) => ({ at: iso(t), kind, text, why });
   const L = [
     log(at(today, 8, 50), "Schedule", "Battery AC turned on", "Planned outage 09:00–11:30 in 10 min"),
@@ -91,7 +93,7 @@
   const pin = ["later", "stale", "after"].includes(STATE) ? 600 : 0, pout = out ? (STATE === "on-battery" ? 175 : 180) : 0;
   const question = STATE === "asking-keep" ? { id: `keep-${now - 28}`, kind: "keep", title: "Power is out", message: "Keep the battery’s AC on?", asked_at: iso(now - 28), deadline: iso(now + 272), default: "off" }
     : STATE === "asking-off" ? { id: `off-${now - 50}`, kind: "off", title: "The planned outage didn’t come", message: "Turn AC off?", asked_at: iso(now - 50), deadline: iso(now + 550), default: "off" } : null;
-  const state = { later: "standby", armed: "armed", "asking-keep": "asking_keep", "on-battery": "on_battery", "asking-off": "asking_off", retrying: "on_battery", after: "standby", nothing: "standby", stale: "standby", unconfigured: "standby" }[STATE];
+  const state = { later: "standby", armed: "armed", "asking-keep": "asking_keep", "on-battery": "on_battery", over: "on_battery", "asking-off": "asking_off", retrying: "on_battery", after: "standby", nothing: "standby", stale: "standby", unconfigured: "standby" }[STATE];
   const data = {
     configured: STATE !== "unconfigured", state, state_since: iso(STATE === "armed" ? W[0] - 10 * min : STATE === "asking-off" ? W[0] - 10 * min : now - 2 * hour),
     question,
@@ -99,8 +101,9 @@
     reconnect_found: "button.delta_2_max_reconnect",
     drawing: STATE === "on-battery" ? DRAW_OUT : DRAW_IDLE,
     grid: { state: STATE === "unconfigured" || STATE === "restarted" ? "unknown" : out ? "lost" : "present", since: iso(out ? outSince : STATE === "after" ? now - 18 * min : at(today, 11, 34)), undetectable: false, outage: out, outage_since: out ? iso(outSince) : null },
-    note: STATE === "on-battery" ? { started: iso(outSince), planned: true, decision: "keep", answered_by: "Living room panel" } : null,
-    battery: { level, ac_on: ["armed", "asking-keep", "on-battery", "asking-off", "retrying", "back-early"].includes(STATE), runtime_min: out ? (STATE === "on-battery" ? 260 : 365) : pin ? null : 350,
+    planned_window: STATE === "over" ? { start: OVER.start, end: OVER.end } : null,
+    note: ["on-battery", "over"].includes(STATE) ? { started: iso(outSince), planned: true, decision: "keep", answered_by: "Living room panel" } : null,
+    battery: { level, ac_on: ["armed", "asking-keep", "on-battery", "over", "asking-off", "retrying", "back-early"].includes(STATE), runtime_min: out ? (STATE === "on-battery" ? 260 : 365) : pin ? null : 350,
       power_in: pin, power_out: pout, battery_temp: STATE === "on-battery" ? 33 : 29, inverter_temp: out ? 41 : 31, health: 100, cycles: 20,
       time_to_full: pin ? (STATE === "after" ? 65 : 25) : null, time_left: null, max_charge: 95, min_discharge: 0, ac_timeout: "30", connection: STATE === "retrying" ? "offline" : "online",
       reachable: STATE !== "retrying", unreachable_since: STATE === "retrying" ? iso(now - 8 * min) : null, last_seen: iso(STATE === "retrying" ? now - 8 * min : now - 40),

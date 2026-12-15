@@ -2917,10 +2917,16 @@ class BackupPowerPage extends HTMLElement {
     const battFact = (tail) => (lvl == null ? null : `Battery ${num(lvl)} %${oldMin ? ` at ${this._hm(readAt)}` : ""}${rt ? ` — ${tail}` : ""}.`);
     if (d.grid?.outage) {
       const since = T(d.grid.outage_since);
-      const planned = w && T(w.start) <= now + 1800 && T(w.end) > now ? w : null;
-      const so = (now - since) / 60;
-      c = { title: "Outage now", lbl: `Power is out · since ${this._hm(since)}`, time: planned ? `until ${this._end(T(planned.end), this._dayBounds(T(planned.start))[1])}` : "Unplanned",
-        sub: `${planned ? `Planned${qs ? ` · queue ${qs}` : ""}` : "Not on the schedule"}${so >= 10 && !d.question ? ` · ${dur(so)} so far` : ""}`,
+      // 15 Dec 2026: a planned cut running past its end read "Unplanned · Not on the schedule" (the
+      // window is over, so it isn't the next one): the outage's own window (planned_window) still names it.
+      const pw = d.planned_window, over = pw && T(pw.end) <= now ? pw : null;
+      const planned = (w && T(w.start) <= now + 1800 && T(w.end) > now ? w : null) || over;
+      const onPlan = !planned && !!d.note?.planned;  // planned at the cut, its window since taken off the schedule
+      const so = (now - since) / 60, overMin = over ? (now - T(over.end)) / 60 : 0;
+      const until = planned ? this._end(T(planned.end), this._dayBounds(T(planned.start))[1]) : null;
+      c = { title: "Outage now", lbl: `Power is out · since ${this._hm(since)}`, time: planned ? `${over ? "planned " : ""}until ${until}` : onPlan ? "Planned" : "Unplanned",
+        sub: `${planned ? `Planned${qs ? ` · queue ${qs}` : ""}` : onPlan ? "Planned · since taken off the schedule" : "Not on the schedule"}${
+          overMin >= 1 ? ` · ${dur(overMin)} over` : so >= 10 && !d.question ? ` · ${dur(so)} so far` : ""}`,
         facts: [b.ac_on === false ? "Battery AC is off: the reserve line has no power." : "The battery is running the house.",
           battFact(oldMin && rt ? `enough until about ${this._hm(readAt + rt * 60)} from then` : d.question || !rt ? `about ${dur(rt)}${pout > 0 ? ` at ${num(pout)} W` : ""}` : `enough until about ${this._hm(now + rt * 60)}`)],
         old: oldMin ? `Reading ${dur(oldMin)} old` : null,
@@ -3188,9 +3194,12 @@ class BackupPowerPage extends HTMLElement {
     // Grid
     let grid, gridNote;
     if (g.outage) {
-      const planned = w && T(w.start) <= now + 1800 && T(w.end) > now;
+      // The outage's own window first: past its end it is still the planned one (15 Dec 2026).
+      const pw = d.planned_window && T(d.planned_window.end) <= now ? d.planned_window : null;
+      const pl = pw || (w && T(w.start) <= now + 1800 && T(w.end) > now ? w : null);
       grid = "Off";
-      gridNote = `Since ${this._hm(T(g.outage_since))} · ${planned ? `planned until ${this._end(T(w.end), this._dayBounds(T(w.start))[1])}` : "not planned"}`;
+      gridNote = `Since ${this._hm(T(g.outage_since))} · ${pl ? `planned until ${this._end(T(pl.end), this._dayBounds(T(pl.start))[1])}`
+        : d.note?.planned ? "planned" : "not planned"}`;
     } else if (g.state === "present") {
       grid = "On";
       const back = this._lastLog(/^Power back/);
