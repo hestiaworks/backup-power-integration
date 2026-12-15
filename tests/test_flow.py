@@ -511,6 +511,65 @@ def test_boot_with_open_note_records_approximate_outage():
     assert g.state is State.STANDBY and g.note is None
 
 
+def kept_on_battery_then_restart():
+    """15 Dec: AC on for the window, kept at the cut; the grid's return blinks the reserve line, HA restarts."""
+    f = armed_flow()
+    f.step(m(121), lost(m(120.5)), True, 80.0, [W, W2])
+    f.answer(m(122), f.question.id, "keep", "Phone")
+    return Flow(FlowSettings(), f.snapshot())
+
+
+def test_boot_with_ac_on_after_the_power_came_back_waits_steady_then_turns_ac_off():
+    g = kept_on_battery_then_restart()
+    acts = g.boot(m(300), present(m(299)), True, 40.0, [W, W2])
+    assert not of(acts, RecordOutage) and not of(acts, AcOff)
+    assert g.state is State.RESTORING
+    assert not of(g.step(m(302), present(m(299)), True, 40.0, [W, W2]), AcOff)
+    acts = g.step(m(305), present(m(299)), True, 40.0, [W, W2])
+    [rec] = of(acts, RecordOutage)
+    assert rec.approximate is True and rec.ended == m(300) and rec.ac_kept_on is True
+    assert of(acts, AcOff) == [AcOff("after_restore")]
+    assert g.state is State.STANDBY and g.note is None
+
+
+def test_boot_with_ac_on_keeps_ac_when_a_planned_cut_is_near():
+    near = Window(m(330), m(400), frozenset({"1.1"}))
+    g = kept_on_battery_then_restart()
+    g.boot(m(300), present(m(299)), True, 40.0, [W, near])
+    acts = g.step(m(305), present(m(299)), True, 40.0, [W, near])
+    assert of(acts, RecordOutage) and not of(acts, AcOff)
+
+
+def test_boot_with_ac_on_then_the_grid_goes_again_is_back_on_battery():
+    g = kept_on_battery_then_restart()
+    g.boot(m(300), present(m(299)), True, 40.0, [W, W2])
+    acts = g.step(m(302), lost(m(301.5)), True, 40.0, [W, W2])
+    assert not of(acts, RecordOutage) and not of(acts, AcOff)
+    assert g.state is State.ON_BATTERY and g.note is not None
+
+
+def test_restart_during_the_steady_wait_resumes_it():
+    g = kept_on_battery_then_restart()
+    g.boot(m(300), present(m(299)), True, 40.0, [W, W2])
+    h = Flow(FlowSettings(), g.snapshot())
+    assert not of(h.boot(m(303), present(m(302)), True, 40.0, [W, W2]), AcOff)
+    acts = h.step(m(308), present(m(302)), True, 40.0, [W, W2])
+    [rec] = of(acts, RecordOutage)
+    assert rec.approximate is True and rec.ended == m(300)
+    assert of(acts, AcOff) == [AcOff("after_restore")]
+
+
+def test_boot_with_grid_unknown_then_present_with_ac_on_waits_steady_too():
+    g = kept_on_battery_then_restart()
+    g.boot(m(300), UNKNOWN, True, 40.0, [W, W2])
+    assert not of(g.step(m(300.25), present(m(299)), True, 40.0, [W, W2]), RecordOutage)
+    assert g.state is State.RESTORING
+    acts = g.step(m(305.25), present(m(299)), True, 40.0, [W, W2])
+    [rec] = of(acts, RecordOutage)
+    assert rec.approximate is True and rec.ended == m(300.25)
+    assert of(acts, AcOff) == [AcOff("after_restore")]
+
+
 def test_boot_on_battery_with_ac_on_accepts_option_a():
     f = armed_flow()
     f.step(m(121), lost(m(120.5)), True, 80.0, [W])

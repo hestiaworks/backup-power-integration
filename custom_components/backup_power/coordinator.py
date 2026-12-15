@@ -890,7 +890,7 @@ class BackupPowerCoordinator:
             **asdict(a), "minutes_out": minutes, "decision": (self.store.note or {}).get("decision"),
         })
         if a.approximate:
-            await self._log(now, "Power back · Home Assistant started",
+            await self._log(a.ended, "Power back · Home Assistant started",
                             f"Out {_duration(minutes)}. Recorded from when Home Assistant stopped and started",
                             "Grid")
             return

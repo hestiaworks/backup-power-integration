@@ -454,8 +454,11 @@ class Flow:
             if self.question is not None:
                 acts.append(CloseQuestion(self.question.id, "cancelled", None))
                 self.question = None
-            acts += self._close_outage(now, now, level, True, windows or [])
-            self._go(State.STANDBY, now)
+            if ac_on is False:
+                acts += self._close_outage(now, now, level, True, windows or [])
+                self._go(State.STANDBY, now)
+                return acts
+            self._back_unseen(now)
             return acts
         if self.question is not None and self.question.kind == "off" and grid.state == "lost":
             # the planned cut came while HA was down: the question is moot
@@ -545,14 +548,16 @@ class Flow:
 
     def _grid_present(self, now, ac_on, level, windows) -> list[Action]:
         acts: list[Action] = []
-        if self.note is not None and self._approx:
+        if self.note is not None and self._approx and self.state is not State.RESTORING:
             # carried over a restart and never seen lost: it ended some time before now
             if self.question is not None:
                 acts.append(CloseQuestion(self.question.id, "cancelled", None))
                 self.question = None
-            acts += self._close_outage(now, now, level, True, windows)
-            self._go(State.STANDBY, now)
-            return acts
+            if ac_on is False:
+                acts += self._close_outage(now, now, level, True, windows)
+                self._go(State.STANDBY, now)
+                return acts
+            self._back_unseen(now)
         if self.note is not None and self.state is not State.RESTORING:
             if self.question is not None:
                 acts.append(CloseQuestion(self.question.id, "cancelled", None))
@@ -564,7 +569,7 @@ class Flow:
             if now - self._present_since >= timedelta(minutes=self.settings.back_after_min):
                 turned_on = self._turned_on
                 ended = self._returned_at or self._present_since
-                acts += self._close_outage(ended, now, level, False, windows)
+                acts += self._close_outage(ended, now, level, self._approx, windows)
                 self._go(State.STANDBY, now)
                 after = self._arm(now, ac_on, windows)
                 if not after and self._should_off_after_restore(now, ac_on, windows, turned_on):
@@ -725,6 +730,21 @@ class Flow:
         """Handled already. The same start is the same window: the site often moves only the end."""
         start = w.start.isoformat()
         return any(k[0] == start for k in self._done)
+
+    def _back_unseen(self, now: datetime) -> None:
+        """The power came back while HA was down, and AC is (or may be) on.
+
+        15 Dec 2026: the grid's return blinked the reserve line and restarted HA; closing the outage
+        at boot skipped "When the power comes back", so AC stayed on and charging started beside it.
+        Now it goes the usual way: the grid steady from this run's first present read, then AC
+        decided. The end is recorded as when HA first saw the grid, marked approximate. A restart
+        during that wait keeps the end already found.
+        """
+        if self.state is not State.RESTORING or self._returned_at is None:
+            self._approx = True
+            self._returned_at = now
+        self._present_since = now
+        self._go(State.RESTORING, now)
 
     def _should_off_after_restore(self, now, ac_on, windows, turned_on) -> bool:
         """AC the module turned on for the outage, still on, and no planned cut near: it may go off."""
